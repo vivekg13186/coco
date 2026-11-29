@@ -133,7 +133,7 @@ async function onImport(ev: Event) {
                :loading="loading" class="grow-table" @row-dblclick="e => edit(e.data)">
       <template #empty>
         <div class="empty">
-          No workflows yet. Click <b>New</b> to write one, or <b>Import .coco</b> to load a file.
+          No workflows yet. Click <b>New</b> to write one, or <b>Import file</b> to load a <code>.coco</code> or <code>.py</code> file.
         </div>
       </template>
       <Column field="name" header="Name" sortable style="min-width: 12rem">

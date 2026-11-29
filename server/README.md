@@ -18,7 +18,8 @@ pytest core server
 
 Settings come from flags or environment variables: `COCO_DB`, `COCO_HOST`, `COCO_PORT`, `COCO_MAX_RUNS`
 (default 4), `COCO_API_TOKEN` (off by default; when set, send `Authorization: Bearer <token>` or `?token=`),
-`COCO_EVENT_RETENTION_DAYS` (default 90), `COCO_UI_DIR` (default: the built UI shipped in `coco_server/ui`, refreshed by `npm run build` in `ui/`).
+`COCO_EVENT_RETENTION_DAYS` (default 90), `COCO_SCHEDULER` (default on; `0` or `--no-scheduler` turns it
+off), `COCO_MISFIRE_GRACE_S` (default 60), `COCO_UI_DIR` (default: the built UI shipped in `coco_server/ui`, refreshed by `npm run build` in `ui/`).
 
 ## Try it with curl
 
@@ -41,7 +42,7 @@ curl -N $B/runs/<run id>/stream          # every event in order, then `event: en
 | GET | `/workflows/{wf}/flows` | Flow signatures of the current version |
 | POST | `/validate` | `{source}` → diagnostics, flows, symbols; stores nothing (editor live check) |
 | POST | `/workflows/{wf}/flows/{flow}/runs` | `{input, version?, wait?, env?}`; `wait` blocks up to 30 s; `env` omitted = default environment, `""` = none |
-| GET | `/runs` | Filters: `workflow_id`, `flow`, `status` (comma list), `trigger`, `env`, `since`, `until`, `q` |
+| GET | `/runs` | Filters: `workflow_id`, `flow`, `status` (comma list), `trigger`, `env`, `schedule_id`, `since`, `until`, `q` |
 | GET | `/runs/{id}` | Run with input, output, error, timings |
 | GET | `/runs/{id}/events` | `?after_seq=&limit=&types=log,log.object` |
 | GET | `/runs/{id}/stream` | SSE: stored events, then live ones, then `event: end`; `?after_seq=` to resume |
@@ -51,6 +52,11 @@ curl -N $B/runs/<run id>/stream          # every event in order, then `event: en
 | GET / PUT / DELETE | `/notes/{id}` | Read / update (title and/or body, up to 1 MB) / delete |
 | GET / POST | `/environments` | List / create `{name, data, description, is_default}`; `data` must be a JSON object |
 | GET / PUT / DELETE | `/environments/{id or name}` | Read / update (rename, values, default) / delete |
+| GET / POST | `/schedules` | List (`?workflow=`) / create `{name, workflow, flow, trigger, timezone?, input, env?, enabled, overlap, misfire, description}` |
+| GET / PUT / DELETE | `/schedules/{id or name}` | Read (with `summary`, `next_run_at`, last run and message) / change any field / delete |
+| POST | `/schedules/{id}/run` | Start the schedule's run now (trigger `manual`, linked to the schedule) |
+| POST | `/schedules/preview` | `{trigger, timezone?, count?}` → valid, plain-English summary and the next run times |
+| GET | `/timezones` | IANA time zone names and the engine's local zone |
 
 Every error is `{"error": {"code", "message", "details"?}}`.
 
@@ -69,10 +75,20 @@ Every error is `{"error": {"code", "message", "details"?}}`.
   starts (named, default, or none), records `env_id` and `env_name`, and hands the values to the flow as
   `env`. Rerun uses the same environment with its current values. At most one environment is the default.
   Values are stored unencrypted in SQLite; events carry only the name.
+- **Scheduler:** a thread checks every second for enabled schedules whose `next_run_at` has passed and
+  starts their runs (trigger `schedule`). A trigger is a 5-field cron expression, a shortcut (`@daily`,
+  `@hourly`, ...), `@every 15m` or `@once 2026-12-24 18:00`, read in the schedule's time zone (a time
+  skipped by daylight saving runs right after the gap; a repeated hour runs once). Each occurrence is
+  claimed with a compare-and-set on `next_run_at`, so it starts once. `overlap: skip` skips a run while the
+  schedule's previous run is still active; `misfire: run_once` starts one catch-up run for runs missed
+  while the engine was stopped (more than `COCO_MISFIRE_GRACE_S`, default 60 s, late), `skip` waits for the
+  next time. Skips and failures to start (an invalid workflow, a deleted environment) are recorded in the
+  schedule's `last_message`. `@once` schedules pause themselves after running. Turn it off with
+  `--no-scheduler` or `COCO_SCHEDULER=0`.
 - **Restarts:** on startup, runs left `queued` or `running` are marked `failed` with code `interrupted`.
   A daily task deletes events of runs that finished more than `COCO_EVENT_RETENTION_DAYS` ago.
 
 Differences from the design: plain `sqlite3` with numbered migrations (`PRAGMA user_version`) instead of
-SQLModel + Alembic, to keep the engine dependency-light. Migration 2 adds environments and migration 3 adds notes; an existing
-database is upgraded automatically on start. The `schedule` table is created now; the
-scheduler itself is milestone 4.
+SQLModel + Alembic, to keep the engine dependency-light. Migration 2 adds environments, 3 notes and 4 the
+scheduler columns; an existing database is upgraded automatically on start. Cron parsing is built in
+(`cron.py`, standard library `zoneinfo`), so there is no extra dependency.

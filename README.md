@@ -23,7 +23,8 @@ is easy to back up or move to another machine.
 * **Notes**: a simple notepad for plain-text notes.
 * **Live runs**: watch events arrive while a run is going, and cancel or rerun it.
 * **One process, one port**: the engine serves the web UI and a REST API (with interactive docs).
-* **Scheduler** for time-based runs: *coming soon* (the Schedulers tab is a placeholder for now).
+* **Scheduler**: run flows on a timetable (cron, every N minutes, or once), in your time zone, with a live
+  preview of the next runs.
 
 ## Install and Run
 
@@ -63,18 +64,30 @@ workflow is named after the file.
 
 ## Using the UI
 
-| Tab | What it is for |
+The UI is a dockable workspace, like an IDE. Every view and every open item is a panel with a tab:
+
+| Panel | What it is for |
 | --- | --- |
 | **Workflows** | Your workflows. Create, import a `.coco` or `.py` file, edit, rename, run, duplicate or delete. |
 | **Run History** | Every run with status, duration and environment. Filter, open, rerun or cancel. |
-| **Schedulers** | Placeholder until the scheduler is available. |
+| **Schedulers** | Your schedules: when each runs, the next and last run, an on/off switch, *Run now*. |
 | **Environments** | Named JSON settings. Mark one as the default, or pick one in the top bar. |
 | **Notes** | Plain-text notes, saved automatically. |
-| **Open items ▾** | The workflows and runs you have open. Switch between them, close with ×. |
+| *workflow editors, schedule editors and runs* | Open as their own panels; a run opens beside the editor it was started from. |
 
-In the editor, **Ctrl/Cmd+S** saves and **Run** asks for the flow's input (as a form or as JSON). A run opens
-in its own viewer with four views: **Events** (everything that happened, in order), **Console** (your
-logs), **Steps** (a tree of calls with timings) and **Input / Output**.
+- **Arrange panels by dragging their tabs**: drop on another tab strip to group them, or on the edge of a
+  panel to split side by side or top and bottom. Drag the dividers to resize.
+- Each group has buttons to **float** it above the layout (and dock it back) and to **maximize** it
+  (**Alt+M**).
+- The **View** menu reopens closed views and switches layout: *Side by side* (views left, editors and runs
+  right), *All in one tab strip*, or *Reset layout*.
+- The layout, including open editors and runs, is saved in the browser and comes back on reload.
+- **Alt+W** closes the active panel; × or a middle-click on a tab does too. Editors with unsaved changes
+  ask before closing.
+
+In the editor, **Ctrl/Cmd+S** saves and **Run** asks for the flow's input (as a form or as JSON). A run viewer
+has four views: **Events** (everything that happened, in order), **Console** (your logs), **Steps** (a tree
+of calls with timings) and **Input / Output**.
 
 ## Writing workflows
 
@@ -306,6 +319,28 @@ pip install pandas
 You can also import another workflow by its name (`import shared`), call its steps and flows from a flow
 as `shared.step_name(...)`, and use its classes as `shared.ClassName`.
 
+### How to schedule a flow
+
+Open **Schedulers → New schedule** (or the calendar button next to a flow in the editor's **Flows** tab),
+pick the workflow and flow, fill in its input and choose when it runs:
+
+| Kind | Examples | Means |
+| --- | --- | --- |
+| **Cron** | `0 9 * * 1-5`, `*/15 * * * *`, `0 6 1 * *`, `@daily` | Standard 5-field cron: minute, hour, day of month, month, day of week. Names (`mon`, `jan`) and shortcuts (`@hourly`, `@daily`, `@weekly`, `@monthly`) work too. |
+| **Interval** | `@every 15m`, `@every 2h` | A fixed interval, counted from when you saved the schedule. |
+| **Once** | `@once 2026-12-24 18:00` | One run at that time; the schedule then pauses itself. |
+
+- Times are in the schedule's **time zone** (yours by default), including daylight-saving changes. The
+  editor shows the schedule in plain English ("At 09:00, Monday to Friday") and its next five run times
+  as you type.
+- **If the previous run is still going**, the next one is skipped (or choose *Run anyway*).
+- **If the engine was stopped** when runs were due, it runs once to catch up when it starts again (or
+  choose *Skip missed runs*).
+- Scheduled runs appear in **Run History** with the trigger `schedule` and a link to their schedule, and in
+  the schedule editor's **Recent runs**. When a run can't start (for example because the workflow now has
+  errors), the schedule shows why.
+- Schedules only run while `coco-server` is running.
+
 ## Command line
 
 The `coco` command checks and runs workflow files without the engine, which is handy while writing them
@@ -336,7 +371,7 @@ curl -X POST http://127.0.0.1:8765/api/v1/workflows/hello/flows/main/runs \
 | --- | --- |
 | `core/` | The workflow core: parser, checker, runtime, the `coco` API and command ([details](core/README.md)) |
 | `server/` | The engine: REST API, SQLite storage, run worker and `coco-server` ([details](server/README.md)) |
-| `ui/` | The web UI source: Nuxt, PrimeVue and the Monaco editor ([details](ui/README.md)) |
+| `ui/` | The web UI source: Nuxt, dockview, PrimeVue and the Monaco editor ([details](ui/README.md)) |
 | `server/coco_server/ui/` | The built web UI, generated by `npm run build` in `ui/` and committed so nobody has to build it |
 | `examples/` | Example workflows, an input file and an environment file |
 

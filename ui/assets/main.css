@@ -43,19 +43,73 @@ body {
   white-space: nowrap;
 }
 
-/* Tabs fill the window and their panels scroll on their own */
-.p-tabs.workpanel {
+/* ------------------------------------------------------------------ dock (dockview, spaced theme recoloured with PrimeVue tokens) */
+.coco-dock .dockview-theme-light-spaced {
+  --dv-group-view-background-color: var(--p-surface-100);
+  --dv-tabs-and-actions-container-background-color: var(--p-content-background);
+  --dv-tabs-and-actions-container-font-size: 13px;
+  --dv-tabs-and-actions-container-height: 40px;
+  --dv-tab-margin-block: 0.4rem;
+  --dv-spacing-padding: 6px;
+  --dv-border-radius: 2px;
+  --dv-tab-border-radius: 2px;
+  --dv-sash-border-radius: 2px;
+  --dv-dropdown-border-radius: 2px;
+  --dv-tab-font-size: 13px;
+  --dv-activegroup-visiblepanel-tab-background-color: color-mix(in srgb, var(--p-primary-color) 12%, transparent);
+  --dv-activegroup-visiblepanel-tab-color: var(--p-primary-color);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--p-surface-100);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--p-text-color);
+  --dv-activegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-activegroup-hiddenpanel-tab-color: var(--p-text-muted-color);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--p-text-muted-color);
+  --dv-icon-hover-background-color: var(--p-content-hover-background);
+  --dv-active-sash-color: var(--p-primary-color);
+  --dv-drag-over-background-color: color-mix(in srgb, var(--p-primary-color) 18%, transparent);
+  --dv-drag-over-border-color: var(--p-primary-color);
+  --dv-edge-dock-indicator-color: var(--p-primary-color);
+  --dv-floating-border: 1px solid var(--p-content-border-color);
+  --dv-floating-group-border: 1px solid var(--p-content-border-color);
+  --dv-floating-titlebar-background-color: var(--p-content-background);
+  --dv-scrollbar-background-color: color-mix(in srgb, var(--p-text-muted-color) 40%, transparent);
+  --dv-tabs-container-scrollbar-color: var(--p-text-muted-color);
+  --dv-context-menu-background-color: var(--p-content-background);
+  --dv-context-menu-color: var(--p-text-color);
+  font-family: inherit;
+}
+.app-dark .coco-dock .dockview-theme-light-spaced {
+  color-scheme: dark;
+  --dv-group-view-background-color: var(--p-surface-950);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--p-surface-800);
+  --dv-floating-box-shadow: 0 8px 32px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+.coco-dock .dv-groupview {
+  border: 1px solid var(--p-content-border-color);
+}
+.coco-dock .dv-resize-container:has(> .dv-groupview) {
+  border-radius: 2px;
+}
+.coco-dock .dv-groupview.dv-active-group {
+  border-color: color-mix(in srgb, var(--p-primary-color) 45%, var(--p-content-border-color));
+}
+.coco-dock .dv-groupview .dv-tabs-and-actions-container {
+  border-bottom: 1px solid var(--p-content-border-color);
+}
+.coco-dock .dv-groupview .dv-content-container {
+  background: var(--p-content-background);
+}
+/* every panel fills its group and scrolls on its own */
+.dock-pane {
   height: 100%;
+  min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
 }
-.p-tabs.workpanel > .p-tabpanels {
+.dock-pane > * {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 0;
-}
-.p-tabs.workpanel > .p-tabpanels > .p-tabpanel {
-  height: 100%;
 }
 
 .panel-pad {

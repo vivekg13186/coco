@@ -1,4 +1,5 @@
 import type {
+  Schedule, ScheduleBody, SchedulePreview,
   CocoEvent, Environment, EventPage, Health, Note, Page, Run, ValidateResult, Version, Workflow,
 } from '~/types/api'
 
@@ -97,6 +98,18 @@ export const api = {
   createNote: (body: { title?: string; body?: string } = {}) => request<Note>('POST', '/notes', body),
   updateNote: (id: string, body: { title?: string; body?: string }) => request<Note>('PUT', `/notes/${id}`, body),
   deleteNote: (id: string) => request<void>('DELETE', `/notes/${id}`),
+
+  listSchedules: (workflow?: string) =>
+    request<{ items: Schedule[]; timezone: string; scheduler: boolean }>('GET', '/schedules', undefined, { workflow }),
+  getSchedule: (id: string) => request<Schedule>('GET', `/schedules/${encodeURIComponent(id)}`),
+  createSchedule: (body: ScheduleBody) => request<Schedule>('POST', '/schedules', body),
+  updateSchedule: (id: string, body: ScheduleBody) =>
+    request<Schedule>('PUT', `/schedules/${encodeURIComponent(id)}`, body),
+  deleteSchedule: (id: string) => request<void>('DELETE', `/schedules/${encodeURIComponent(id)}`),
+  runSchedule: (id: string) => request<Run>('POST', `/schedules/${encodeURIComponent(id)}/run`),
+  previewSchedule: (trigger: string, timezone: string | null, count = 5) =>
+    request<SchedulePreview>('POST', '/schedules/preview', { trigger, timezone, count }),
+  timezones: () => request<{ local: string; items: string[] }>('GET', '/timezones'),
 }
 
 export type { CocoEvent }

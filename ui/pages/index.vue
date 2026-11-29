@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useConfirm } from 'primevue/useconfirm'
-import type { EditorTab } from '~/composables/useTabs'
+import { DockviewVue, themeLightSpaced } from 'dockview-vue'
+import type { DockviewReadyEvent } from 'dockview-vue'
+import { VIEWS, attach } from '~/composables/useTabs'
 import type { Health } from '~/types/api'
 
-const tabs = useTabs()
+const tabs = { ...useTabs(), attach }
 const dark = useDark()
 const envs = useEnvs()
 const confirm = useConfirm()
@@ -39,25 +41,28 @@ async function ping() {
 }
 
 function onKey(e: KeyboardEvent) {
-  // Alt+W closes the active editor tab (Ctrl/Cmd+W belongs to the browser); fixed tabs never close
-  if (e.altKey && (e.key === 'w' || e.key === 'W' || e.code === 'KeyW')) {
-    const t = tabs.state.tabs.find(x => x.key === tabs.state.active)
-    if (t) {
-      e.preventDefault()
-      tabs.close(t.key)
-    }
+  // Alt+W closes the active panel (Ctrl/Cmd+W belongs to the browser); Alt+M maximizes / restores its group
+  if (!e.altKey || e.ctrlKey || e.metaKey) return
+  if (e.code === 'KeyW') {
+    e.preventDefault()
+    e.stopPropagation()
+    tabs.close(tabs.state.active)
+  } else if (e.code === 'KeyM') {
+    e.preventDefault()
+    e.stopPropagation()
+    tabs.toggleMaximize()
   }
 }
 
 onMounted(() => {
   ping()
   timer = setInterval(ping, 10_000)
-  window.addEventListener('keydown', onKey)
+  window.addEventListener('keydown', onKey, true)
   window.addEventListener('beforeunload', beforeUnload)
 })
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer)
-  window.removeEventListener('keydown', onKey)
+  window.removeEventListener('keydown', onKey, true)
   window.removeEventListener('beforeunload', beforeUnload)
 })
 
@@ -68,32 +73,35 @@ function beforeUnload(e: BeforeUnloadEvent) {
   }
 }
 
-function icon(t: EditorTab) {
-  return t.kind === 'wf' ? 'pi pi-file-edit' : t.kind === 'run' ? 'pi pi-history' : 'pi pi-calendar'
+// ---------------------------------------------------------------- dock
+const theme = computed(() => ({ ...themeLightSpaced, colorScheme: dark.value ? 'dark' as const : 'light' as const, gap: 6 }))
+
+function onReady(e: DockviewReadyEvent) {
+  tabs.attach(e.api)
 }
 
-// open editors and run viewers live in a dropdown instead of tabs
-const openMenu = ref<any>(null)
-const activeItem = computed(() => tabs.state.tabs.find(t => t.key === tabs.state.active) ?? null)
-const anyDirty = computed(() => tabs.state.tabs.some(t => t.dirty))
-
-function toggleOpen(e: Event) {
-  openMenu.value?.toggle(e)
-}
-
-function activate(t: EditorTab) {
-  tabs.state.active = t.key
-  openMenu.value?.hide()
-}
-
-function closeItem(t: EditorTab) {
-  tabs.close(t.key)
-}
-
-function closeAllItems() {
-  openMenu.value?.hide()
-  tabs.closeAll()
-}
+const viewMenu = ref<any>(null)
+const viewItems = computed(() => [
+  { label: 'Views', items: VIEWS.map(v => ({ label: v.title, icon: v.icon, command: () => tabs.openView(v.id) })) },
+  {
+    label: 'Layout',
+    items: [
+      { label: 'Side by side', icon: 'pi pi-pause', command: () => tabs.applyPreset('side') },
+      { label: 'All in one tab strip', icon: 'pi pi-folder', command: () => tabs.applyPreset('tabs') },
+      { label: 'Maximize / restore group', icon: 'pi pi-window-maximize', command: () => tabs.toggleMaximize() },
+      { label: 'Float active panel', icon: 'pi pi-clone', command: () => tabs.floatActive() },
+      { label: 'Reset layout', icon: 'pi pi-refresh', command: () => tabs.resetLayout() },
+    ],
+  },
+  {
+    label: 'Open items',
+    items: [
+      { label: 'New workflow', icon: 'pi pi-plus', command: () => tabs.openNewWorkflow() },
+      { label: 'New schedule', icon: 'pi pi-calendar-plus', command: () => tabs.openNewSchedule() },
+      { label: 'Close all items', icon: 'pi pi-times', disabled: !tabs.state.tabs.length, command: () => tabs.closeAll() },
+    ],
+  },
+])
 </script>
 
 <template>
@@ -101,6 +109,11 @@ function closeAllItems() {
     <header class="topbar row">
       <span class="logo"><span class="dot" />coco</span>
       <span class="muted small">workflow engine</span>
+      <Button label="View" icon="pi pi-th-large" text size="small" severity="secondary" class="view-btn"
+              aria-haspopup="true" aria-controls="view-menu" @click="viewMenu?.toggle($event)" />
+      <Menu id="view-menu" ref="viewMenu" :model="viewItems" popup />
+      <Button v-tooltip.bottom="'New workflow'" icon="pi pi-plus" text rounded size="small" severity="secondary"
+              aria-label="New workflow" @click="tabs.openNewWorkflow()" />
       <span class="grow" />
       <label class="row small muted env-pick" for="env-select">
         <i class="pi pi-sliders-h" /> Environment
@@ -115,61 +128,44 @@ function closeAllItems() {
               size="small" @click="dark = !dark" />
     </header>
 
-    <div class="panel-wrap">
-      <Tabs v-model:value="tabs.state.active" class="workpanel">
-        <TabList>
-          <Tab value="workflows"><span class="tab-label"><i class="pi pi-sitemap" /> Workflows</span></Tab>
-          <Tab value="runs"><span class="tab-label"><i class="pi pi-list" /> Run History</span></Tab>
-          <Tab value="schedulers"><span class="tab-label"><i class="pi pi-calendar-clock" /> Schedulers</span></Tab>
-          <Tab value="environments"><span class="tab-label"><i class="pi pi-sliders-h" /> Environments</span></Tab>
-          <Tab value="notes"><span class="tab-label"><i class="pi pi-book" /> Notes</span></Tab>
-        </TabList>
-      <TabPanels>
-        <TabPanel value="workflows"><WorkflowsTab /></TabPanel>
-        <TabPanel value="runs"><RunHistoryTab /></TabPanel>
-        <TabPanel value="schedulers"><SchedulersTab /></TabPanel>
-        <TabPanel value="environments"><EnvironmentsTab /></TabPanel>
-        <TabPanel value="notes"><NotesTab /></TabPanel>
-        <TabPanel v-for="t in tabs.state.tabs" :key="t.key" :value="t.key">
-          <WorkflowEditor v-if="t.kind === 'wf'" :key="t.id" :tab="t" />
-          <RunViewer v-else-if="t.kind === 'run'" :key="t.id" :tab="t" />
-          <div v-else class="panel-pad muted">Schedule editors arrive with the scheduler (milestone 4).</div>
-        </TabPanel>
-      </TabPanels>
-      </Tabs>
-
-      <!-- open items: a dropdown at the end of the tab strip -->
-      <div class="open-items">
-        <button type="button" class="open-items-btn" :class="{ active: !!activeItem }" :aria-haspopup="true"
-                :aria-label="`Open items (${tabs.state.tabs.length})`" @click="toggleOpen">
-          <i :class="activeItem ? icon(activeItem) : 'pi pi-folder-open'" />
-          <span class="oi-label">{{ activeItem ? activeItem.title : 'Open items' }}</span>
-          <span v-if="activeItem?.dirty" class="dirty" title="Unsaved changes">●</span>
-          <Badge v-if="tabs.state.tabs.length" :value="tabs.state.tabs.length" :severity="anyDirty ? 'warn' : 'secondary'" size="small" />
-          <i class="pi pi-chevron-down chev" />
-        </button>
-        <Popover ref="openMenu" class="open-items-pop">
-          <div class="oi-pop">
-            <div class="oi-head row">
-              <b class="grow">Open items</b>
-              <Button v-if="tabs.state.tabs.length > 1" label="Close all" text size="small" severity="secondary" @click="closeAllItems" />
-            </div>
-            <div v-if="!tabs.state.tabs.length" class="muted oi-empty">
-              Nothing open. Edit a workflow or open a run and it appears here.
-            </div>
-            <ul v-else class="oi-list">
-              <li v-for="t in tabs.state.tabs" :key="t.key" class="open-item" :class="{ sel: t.key === tabs.state.active }"
-                  @click="activate(t)" @mousedown.middle.prevent="closeItem(t)">
-                <i :class="icon(t)" class="oi-icon" />
-                <span class="grow ellipsis">{{ t.title }}</span>
-                <span v-if="t.dirty" class="dirty" title="Unsaved changes">●</span>
-                <button type="button" class="oi-close" :aria-label="`Close ${t.title}`" title="Close (Alt+W when active)"
-                        @click.stop="closeItem(t)"><i class="pi pi-times" /></button>
-              </li>
-            </ul>
+    <div class="coco-dock">
+      <DockviewVue :theme="theme" class="dock" style="position: absolute; inset: 0; height: auto" @ready="onReady">
+        <template #panel-workflows><div class="dock-pane"><WorkflowsTab /></div></template>
+        <template #panel-runs><div class="dock-pane"><RunHistoryTab /></div></template>
+        <template #panel-schedulers><div class="dock-pane"><SchedulersTab /></div></template>
+        <template #panel-environments><div class="dock-pane"><EnvironmentsTab /></div></template>
+        <template #panel-notes><div class="dock-pane"><NotesTab /></div></template>
+        <template #panel-workflow="{ api }">
+          <div class="dock-pane">
+            <WorkflowEditor v-if="tabs.tabForPanel(api.id)" :key="tabs.tabForPanel(api.id)!.panelId" :tab="tabs.tabForPanel(api.id)!" />
           </div>
-        </Popover>
-      </div>
+        </template>
+        <template #panel-run="{ api }">
+          <div class="dock-pane">
+            <RunViewer v-if="tabs.tabForPanel(api.id)" :key="tabs.tabForPanel(api.id)!.id" :tab="tabs.tabForPanel(api.id)!" />
+          </div>
+        </template>
+        <template #panel-schedule="{ api }">
+          <div class="dock-pane">
+            <ScheduleEditor v-if="tabs.tabForPanel(api.id)" :key="tabs.tabForPanel(api.id)!.panelId" :tab="tabs.tabForPanel(api.id)!" />
+          </div>
+        </template>
+        <template #defaultTab="{ api }"><DockTab :api="api" /></template>
+        <template #rightHeaderActions="{ group, containerApi }">
+          <DockGroupActions :group="group" :container-api="containerApi" />
+        </template>
+        <template #watermark>
+          <div class="watermark">
+            <div class="wm-logo"><span class="dot" />coco</div>
+            <p class="muted">Everything is closed. Open a view:</p>
+            <div class="wm-actions">
+              <Button v-for="v in VIEWS" :key="v.id" :label="v.title" :icon="v.icon" size="small" severity="secondary" outlined
+                      @click="tabs.openView(v.id)" />
+            </div>
+            <Button label="Reset layout" icon="pi pi-refresh" text size="small" @click="tabs.resetLayout()" />
+          </div>
+        </template>
+      </DockviewVue>
     </div>
 
     <Toast position="bottom-right" />
@@ -184,10 +180,41 @@ function closeAllItems() {
   display: flex;
   flex-direction: column;
 }
+/* title bar: a dark band in both themes, like a desktop app's title bar */
 .topbar {
+  --tb-bg: var(--p-surface-800);
+  --tb-fg: var(--p-surface-0);
+  --tb-muted: var(--p-surface-400);
+  --tb-hover: rgba(255, 255, 255, 0.1);
+  --tb-border: rgba(255, 255, 255, 0.14);
+  /* PrimeVue controls inside the bar follow its colours */
+  --p-button-text-secondary-color: var(--tb-fg);
+  --p-button-text-secondary-hover-background: var(--tb-hover);
+  --p-button-text-secondary-active-background: rgba(255, 255, 255, 0.16);
+  --p-button-text-primary-color: var(--tb-fg);
+  --p-button-text-primary-hover-background: var(--tb-hover);
+  --p-button-text-primary-active-background: rgba(255, 255, 255, 0.16);
+  --p-select-background: rgba(255, 255, 255, 0.06);
+  --p-select-border-color: var(--tb-border);
+  --p-select-hover-border-color: rgba(255, 255, 255, 0.3);
+  --p-select-color: var(--tb-fg);
+  --p-select-dropdown-color: var(--tb-muted);
+  --p-text-muted-color: var(--tb-muted);
   padding: 0.35rem 1rem;
-  border-bottom: 1px solid var(--p-content-border-color);
-  background: var(--p-content-background);
+  min-height: 46px;
+  box-sizing: border-box;
+  background: var(--tb-bg);
+  color: var(--tb-fg);
+  border-bottom: 1px solid var(--p-surface-950);
+  position: relative;
+  z-index: 3;
+}
+.app-dark .topbar {
+  --tb-bg: color-mix(in srgb, var(--p-primary-color) 14%, var(--p-surface-900));
+  border-bottom-color: var(--p-surface-700);
+}
+.topbar .muted {
+  color: var(--tb-muted);
 }
 .logo {
   font-weight: 800;
@@ -203,103 +230,45 @@ function closeAllItems() {
   border-radius: 50%;
   background: var(--p-primary-color);
 }
+.view-btn { margin-left: 0.75rem; }
 .small { font-size: 12px; }
 .engine i { font-size: 8px; }
 .env-pick { margin-right: 0.75rem; }
 .env-select { min-width: 11rem; }
-.engine.up i { color: var(--p-green-500); }
-.engine.down { color: var(--p-red-500); }
-.panel-wrap {
+.engine.up i { color: var(--p-green-400); }
+.engine.up { color: var(--tb-fg); }
+.engine.down { color: var(--p-red-300); }
+.logo { color: var(--tb-fg); }
+.coco-dock {
   flex: 1 1 auto;
   min-height: 0;
   position: relative;
 }
-.workpanel {
-  height: 100%;
-}
-.open-items {
+.dock {
   position: absolute;
-  top: 5px;
-  right: 12px;
-  z-index: 2;
+  inset: 0;
 }
-.open-items-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  max-width: 26rem;
-  height: 34px;
-  padding: 0 0.75rem;
-  border: 1px solid var(--p-content-border-color);
-  border-radius: 8px;
-  background: var(--p-content-background);
-  color: var(--p-text-muted-color);
-  font: inherit;
-  font-size: 13.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.open-items-btn:hover {
-  background: var(--p-content-hover-background);
-}
-.open-items-btn.active {
-  color: var(--p-primary-color);
-  border-color: var(--p-primary-color);
-  background: color-mix(in srgb, var(--p-primary-color) 8%, transparent);
-}
-.oi-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.chev { font-size: 10px; }
-.oi-pop { width: 24rem; }
-.oi-head { padding: 0 0 0.4rem 0.25rem; }
-.oi-empty { padding: 0.5rem 0.25rem 0.25rem; font-size: 13px; }
-.oi-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  max-height: 60vh;
-  overflow: auto;
-}
-.open-item {
+.watermark {
+  height: 100%;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.45rem 0.5rem;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 13.5px;
+  justify-content: center;
+  gap: 0.75rem;
+  background: var(--p-content-background);
 }
-.open-item:hover { background: var(--p-content-hover-background); }
-.open-item.sel { background: var(--p-highlight-background); color: var(--p-highlight-color); font-weight: 600; }
-.oi-icon { color: var(--p-text-muted-color); }
-.oi-close {
-  display: inline-grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--p-text-muted-color);
-  cursor: pointer;
-}
-.oi-close:hover { background: var(--p-content-hover-background); color: var(--p-text-color); }
-.oi-close i { font-size: 10px; }
-.tab-label {
+.wm-logo {
+  font-weight: 800;
+  font-size: 22px;
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
-  white-space: nowrap;
+  gap: 8px;
 }
-.dirty {
-  color: var(--p-primary-color);
-  font-size: 10px;
+.wm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: center;
 }
-:deep(.workpanel > .p-tablist .p-tab) {
-  padding: 0.7rem 1rem;
-  font-size: 13.5px;
-}
+.panel-pad { padding: 1rem; }
 </style>

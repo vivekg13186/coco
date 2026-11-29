@@ -42,4 +42,4 @@ def test_v2_database_gets_notes(tmp_path):
     db.close()
     with TestClient(create_app(Settings(db_path=path, ui_dir=None))) as c:
         assert c.post(f"{API}/notes", json={"title": "t"}).status_code == 201
-    assert Database(path).scalar("PRAGMA user_version") == 3
+    assert Database(path).scalar("PRAGMA user_version") == 4

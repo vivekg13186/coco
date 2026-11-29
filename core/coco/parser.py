@@ -153,12 +153,13 @@ def _params(fn: ast.FunctionDef, hint: _Hints, diags: list[Diagnostic], literal_
         p = Param(arg.arg, hint(arg.annotation), arg.lineno)
         if default is not None:
             p.has_default = True
-            if literal_defaults:
-                try:
-                    p.default = ast.literal_eval(default)
-                except ValueError:
+            try:
+                p.default = ast.literal_eval(default)
+            except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
+                if literal_defaults:
                     diags.append(Diagnostic(default.lineno, default.col_offset + 1,
                                             f"default of `{arg.arg}` must be a literal value", code="E113"))
+                # a step default that is an expression: shown as None in signatures, Python applies it
         out.append(p)
     return out
 

@@ -1,6 +1,7 @@
 # coco-ui
 
-The Coco WorkPanel (milestone 3): Nuxt 3 single-page app with PrimeVue 4 (Aura theme) and Monaco.
+The Coco UI: a Nuxt 3 single-page app with a dockable layout ([dockview](https://dockview.dev)), PrimeVue 4
+(Aura theme) and Monaco.
 
 ## The built UI lives in git
 
@@ -32,11 +33,13 @@ npx vue-tsc --noEmit   # type check
 
 | Path | Job |
 | --- | --- |
-| `pages/index.vue` | The WorkPanel: five fixed tabs (Workflows, Run History, Schedulers, Environments, Notes), the **Open items** dropdown (open editors and run viewers, each closable), and the top-bar environment picker |
+| `pages/index.vue` | The shell: top bar (View menu, new workflow, environment picker, engine status, dark mode) and the dock with every panel registered as a slot |
+| `components/DockTab.vue`, `DockGroupActions.vue`, `assets/main.css` | Dock tabs (icon, title, unsaved dot, close), per-group float and maximize buttons, and the dock theme (dockview's spaced theme recoloured with PrimeVue tokens, light and dark) |
 | `components/NotesTab.vue` | Plain-text notes: list with search, autosave, download as .txt, delete |
 | `components/EnvironmentsTab.vue`, `composables/useEnvs.ts` | Environments: list, JSON editor, default flag; the environment selected for new runs |
-| `composables/useTabs.ts` | Open-items store: open or focus by key (`wf:`, `run:`, `sch:`), dirty flags, close guard, close all, restore from `localStorage`, `?tab=` in the URL |
+| `composables/useTabs.ts` | The dock controller: views and items (`wf:`, `run:`, `sch:`) as dockview panels, placement (a run opens beside its editor), dirty flags, close guard, layout presets, maximize / float, layout saved to `localStorage`, `?tab=` in the URL |
 | `components/WorkflowsTab.vue`, `RunHistoryTab.vue`, `SchedulersTab.vue` | Overview tables |
+| `components/ScheduleEditor.vue`, `utils/schedule.ts` | Schedule editor: cron / interval / once trigger with presets, time zone, live preview of the next runs, input, environment, overlap and missed-run options, recent runs |
 | `components/WorkflowEditor.vue` | Monaco editor, live `/validate`, Flows / Problems / Versions panel, Save, Run |
 | `components/RunDialog.vue`, `FlowInputForm.vue` | Flow input as a generated form or JSON |
 | `components/RunViewer.vue` | Events in order with a Log or JSON view, Console (every log, filter by level and text), Steps tree, Input / Output |
@@ -48,7 +51,12 @@ npx vue-tsc --noEmit   # type check
 ## Keys
 
 - Ctrl/Cmd+S saves the workflow in the active editor tab.
-- Alt+W closes the active open item (Ctrl/Cmd+W belongs to the browser). In the Open items list, × or a middle-click closes an item.
+- Every panel can be dragged by its tab: onto another tab strip to join that group, or onto an edge of a
+  group to split it. Sizes, groups and open items are saved and restored on reload.
+- Alt+W closes the active panel (Ctrl/Cmd+W belongs to the browser); × or a middle-click on a tab closes it.
+  Closing an editor with unsaved changes asks first. Alt+M maximizes or restores the active group.
+- **View** menu: reopen a closed view, switch layout (side by side, one tab strip), float the active panel,
+  reset the layout.
 - Ctrl/Cmd+S in a note saves it at once (notes also save on their own 0.8 s after you stop typing).
 - In the event list: arrow keys, Home and End move the selection; Enter (or a double-click) shows that call in the Steps tree.
 
@@ -61,4 +69,3 @@ npx vue-tsc --noEmit   # type check
   by hand in `types/api.ts`: the API returns plain JSON objects, so a generated OpenAPI client would have no
   response types.
 - Ctrl+W is replaced by Alt+W, because browsers do not let a page take Ctrl/Cmd+W.
-- The Schedulers tab is a placeholder until the scheduler API exists (milestone 4).

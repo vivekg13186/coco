@@ -8,7 +8,7 @@ export default defineNuxtConfig({
   devtools: { enabled: false },
   modules: ['@primevue/nuxt-module'],
   components: [{ path: '~/components', pathPrefix: false }],
-  css: ['primeicons/primeicons.css', '~/assets/main.css'],
+  css: ['primeicons/primeicons.css', 'dockview-vue/dist/styles/dockview.css', '~/assets/main.css'],
   primevue: {
     options: {
       ripple: false,

@@ -90,6 +90,7 @@ export interface Run {
   status: RunStatus
   trigger: string
   schedule_id: string | null
+  schedule_name?: string | null
   input?: Record<string, unknown>
   output?: Record<string, unknown> | null
   error?: RunError | null
@@ -150,6 +151,58 @@ export interface Health {
   coco_core: string
   active_runs: number
   max_runs: number
+  scheduler?: boolean
+  timezone?: string
+}
+
+export type Overlap = 'skip' | 'allow'
+export type Misfire = 'run_once' | 'skip'
+
+export interface Schedule {
+  id: string
+  name: string
+  description: string
+  workflow_id: string
+  workflow: string
+  flow: string
+  trigger: string           // cron, @daily, @every 15m, @once 2026-12-24 18:00
+  summary: string           // plain-English trigger
+  timezone: string
+  input: Record<string, unknown>
+  env: string | null        // null: default environment, "": none, else a name
+  env_missing: boolean
+  enabled: boolean
+  overlap: Overlap
+  misfire: Misfire
+  next_run_at: string | null
+  last_run_at: string | null
+  last_run_id: string | null
+  last_run_status: RunStatus | null
+  last_message: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface ScheduleBody {
+  name?: string
+  description?: string
+  workflow?: string
+  flow?: string
+  trigger?: string
+  timezone?: string
+  input?: Record<string, unknown>
+  env?: string | null
+  enabled?: boolean
+  overlap?: Overlap
+  misfire?: Misfire
+}
+
+export interface SchedulePreview {
+  valid: boolean
+  summary?: string
+  error?: string
+  timezone: string
+  next: string[]
 }
 
 export const TERMINAL: RunStatus[] = ['succeeded', 'failed', 'cancelled']

@@ -109,6 +109,15 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX note_by_time ON note(updated_at DESC)
     """,
+    # 4: scheduler. `cron` holds the trigger text (cron, @daily, @every 15m, @once ...); env_id NULL = the default
+    # environment, '' = none
+    """
+    ALTER TABLE schedule ADD COLUMN description TEXT NOT NULL DEFAULT '';
+    ALTER TABLE schedule ADD COLUMN last_message TEXT;
+    ALTER TABLE schedule ADD COLUMN anchor_at TEXT;
+    CREATE INDEX schedule_due ON schedule(enabled, next_run_at);
+    CREATE INDEX run_by_schedule ON run(schedule_id, queued_at DESC)
+    """,
 ]
 
 

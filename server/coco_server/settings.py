@@ -33,5 +33,8 @@ class Settings:
     api_token: str | None = field(default_factory=lambda: os.environ.get("COCO_API_TOKEN") or None)
     event_retention_days: int = field(default_factory=lambda: _int("COCO_EVENT_RETENTION_DAYS", 90))
     ui_dir: str | None = field(default_factory=lambda: os.environ.get("COCO_UI_DIR") or _default_ui_dir())
+    scheduler: bool = field(default_factory=lambda: os.environ.get("COCO_SCHEDULER", "1") not in ("0", "false", "no"))
+    scheduler_tick_s: float = 1.0
+    misfire_grace_s: float = field(default_factory=lambda: float(_int("COCO_MISFIRE_GRACE_S", 60)))
     wait_timeout_s: float = 30.0
     sse_heartbeat_s: float = 15.0

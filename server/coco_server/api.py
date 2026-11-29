@@ -17,7 +17,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import coco
 
-from . import store
+from . import cron, schedules, store
 from .db import Database
 from .errors import ApiError
 from .settings import Settings
@@ -70,6 +70,40 @@ class EnvUpdate(BaseModel):
     is_default: bool | None = None
 
 
+class ScheduleCreate(BaseModel):
+    name: str
+    workflow: str                      # name or id
+    flow: str
+    trigger: str                       # cron, @daily, @every 15m, @once 2026-12-24 18:00
+    timezone: str | None = None        # IANA name; omitted = the engine's local time zone
+    input: dict[str, Any] = Field(default_factory=dict)
+    env: str | None = None             # environment name; null = the default environment, "" = none
+    enabled: bool = True
+    overlap: str = "skip"              # skip | allow: when the previous run is still active
+    misfire: str = "run_once"          # run_once | skip: a run missed while the engine was stopped
+    description: str = ""
+
+
+class ScheduleUpdate(BaseModel):
+    name: str | None = None
+    workflow: str | None = None
+    flow: str | None = None
+    trigger: str | None = None
+    timezone: str | None = None
+    input: dict[str, Any] | None = None
+    env: str | None = None
+    enabled: bool | None = None
+    overlap: str | None = None
+    misfire: str | None = None
+    description: str | None = None
+
+
+class SchedulePreview(BaseModel):
+    trigger: str
+    timezone: str | None = None
+    count: int = Field(5, ge=1, le=50)
+
+
 # ---------------------------------------------------------------- app
 class Engine:
     """Everything the routes need, created once per app."""
@@ -79,13 +113,17 @@ class Engine:
         self.db = db or Database(settings.db_path)
         self.hub = EventHub()
         self.runs = RunManager(self.db, settings, self.hub)
+        self.scheduler = schedules.Scheduler(self.db, self.runs, settings.scheduler_tick_s, settings.misfire_grace_s)
         self.recovered = 0
 
     def startup(self) -> None:
         self.db.migrate()
         self.recovered = store.recover_interrupted(self.db)
+        if self.settings.scheduler:
+            self.scheduler.start()
 
     def shutdown(self) -> None:
+        self.scheduler.stop()
         self.runs.shutdown()
         self.db.close()
 
@@ -159,7 +197,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
     @app.get(f"{PREFIX}/health")
     def health() -> dict[str, Any]:
         return {"ok": True, "version": "0.1.0", "coco_core": coco.__version__, "active_runs": runs.active_count(),
-                "max_runs": settings.max_runs}
+                "max_runs": settings.max_runs, "scheduler": engine.scheduler.running,
+                "timezone": cron.local_zone_name()}
 
     # -- workflows
     @api.get("/workflows")
@@ -271,10 +310,49 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
 
     @api.get("/runs")
     def list_runs(workflow_id: str | None = None, flow: str | None = None, status: str | None = None,
-                  trigger: str | None = None, env: str | None = None, since: str | None = None,
-                  until: str | None = None, q: str | None = None, pg: tuple[int, int] = Depends(page_args)):
+                  trigger: str | None = None, env: str | None = None, schedule_id: str | None = None,
+                  since: str | None = None, until: str | None = None, q: str | None = None,
+                  pg: tuple[int, int] = Depends(page_args)):
         return store.list_runs(db, workflow_id=workflow_id, flow=flow, status=status, trigger=trigger, env=env,
-                               since=since, until=until, q=q, page=pg[0], size=pg[1])
+                               schedule_id=schedule_id, since=since, until=until, q=q, page=pg[0], size=pg[1])
+
+    # -- schedules
+    @api.get("/schedules")
+    def list_schedules(workflow: str | None = None):
+        return {"items": schedules.list_schedules(db, workflow), "timezone": cron.local_zone_name(),
+                "scheduler": engine.scheduler.running}
+
+    @api.post("/schedules", status_code=201)
+    def create_schedule(body: ScheduleCreate):
+        return schedules.create_schedule(db, body.model_dump())
+
+    @api.post("/schedules/preview")
+    def preview_schedule(body: SchedulePreview):
+        return schedules.preview(body.trigger, body.timezone, body.count)
+
+    @api.get("/timezones")
+    def timezones():
+        from zoneinfo import available_timezones
+        names = sorted(z for z in available_timezones() if "/" in z and not z.startswith(("Etc/", "SystemV/")))
+        return {"local": cron.local_zone_name(), "items": ["UTC", *names]}
+
+    @api.get("/schedules/{sid}")
+    def get_schedule(sid: str):
+        return schedules.get_schedule(db, sid)
+
+    @api.put("/schedules/{sid}")
+    def update_schedule(sid: str, body: ScheduleUpdate):
+        return schedules.update_schedule(db, sid, body.model_dump(exclude_unset=True))
+
+    @api.delete("/schedules/{sid}", status_code=204)
+    def delete_schedule(sid: str):
+        schedules.delete_schedule(db, sid)
+        return Response(status_code=204)
+
+    @api.post("/schedules/{sid}/run", status_code=201)
+    def run_schedule_now(sid: str):
+        run_id = engine.scheduler.run_now(sid)
+        return store.get_run(db, run_id) | {"stream_url": f"{PREFIX}/runs/{run_id}/stream"}
 
     @api.get("/runs/{run_id}")
     def get_run(run_id: str):

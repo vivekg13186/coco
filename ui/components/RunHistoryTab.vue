@@ -74,6 +74,10 @@ function onPage(e: { first: number; rows: number }) {
   load()
 }
 
+function openSchedule(r: Run) {
+  if (r.schedule_id) open('sch', r.schedule_id, r.schedule_name ?? 'Schedule')
+}
+
 function openRun(r: Run) {
   open('run', r.id, `Run · ${r.workflow_name}.${r.flow_name} · ${clock(r.queued_at)}`)
 }
@@ -163,8 +167,12 @@ function remove(r: Run) {
       <Column header="Env" style="width: 7rem">
         <template #body="{ data }"><span v-if="data.env_name" class="small">{{ data.env_name }}</span><span v-else class="muted small">—</span></template>
       </Column>
-      <Column header="Trigger" style="width: 7rem">
-        <template #body="{ data }"><Tag :value="data.trigger" severity="secondary" class="small-tag" /></template>
+      <Column header="Trigger" style="width: 9rem">
+        <template #body="{ data }">
+          <Tag :value="data.trigger" severity="secondary" class="small-tag" />
+          <a v-if="data.schedule_id && data.schedule_name" class="sched-link small" :title="`Open schedule ${data.schedule_name}`"
+             @click.stop="openSchedule(data)"><i class="pi pi-calendar-clock" /> {{ data.schedule_name }}</a>
+        </template>
       </Column>
       <Column header="Status" style="width: 9rem">
         <template #body="{ data }"><StatusTag :status="data.status" /></template>
@@ -206,6 +214,15 @@ function remove(r: Run) {
 .f-wf { width: 11rem; }
 .f-status { width: 11rem; }
 .f-trigger { width: 9rem; }
+.sched-link {
+  display: block;
+  margin-top: 2px;
+  cursor: pointer;
+  color: var(--p-primary-color);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .f-dates { width: 13rem; }
 .f-q { width: 10rem; }
 .grow-table {

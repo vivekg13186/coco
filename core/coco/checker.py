@@ -33,6 +33,13 @@ BUILTINS: dict[str, TypeRef] = {
 LOG_FUNCS = {"log", "info", "warn", "warning", "error", "debug", "log_table", "print"}
 # names a flow cannot assign to
 RESERVED = COCO_API | {"print"}
+# how disallowed flow statements are named in messages
+STATEMENT_NAMES = {
+    "While": "while", "With": "with", "AsyncWith": "async with", "Try": "try", "TryStar": "try", "Raise": "raise",
+    "Import": "import", "ImportFrom": "from ... import", "FunctionDef": "def", "AsyncFunctionDef": "async def",
+    "ClassDef": "class", "Global": "global", "Nonlocal": "nonlocal", "Delete": "del", "Assert": "assert",
+    "Match": "match", "AsyncFor": "async for",
+}
 # JSON spellings that are easy to paste into Python code by mistake
 JSON_WORDS = {"true": "True", "false": "False", "null": "None"}
 
@@ -563,7 +570,7 @@ class Checker:
         if isinstance(st, ast.Return):
             return self.ret(st)
 
-        kind = type(st).__name__
+        kind = STATEMENT_NAMES.get(type(st).__name__, type(st).__name__)
         self.err(line, self.col(st), f"`{kind}` is not allowed in a flow; flows may assign variables, call steps "
                                      f"and flows, log, use if/for, and return. Put other code in a @step",
                  "E218")

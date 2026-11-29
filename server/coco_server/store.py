@@ -187,8 +187,9 @@ def _run_out(r: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-RUN_LIST_SQL = ("SELECT r.*, w.name AS workflow_name, v.version AS version FROM run r "
-                "JOIN workflow w ON w.id = r.workflow_id JOIN workflow_version v ON v.id = r.version_id")
+RUN_LIST_SQL = ("SELECT r.*, w.name AS workflow_name, v.version AS version, s.name AS schedule_name FROM run r "
+                "JOIN workflow w ON w.id = r.workflow_id JOIN workflow_version v ON v.id = r.version_id "
+                "LEFT JOIN schedule s ON s.id = r.schedule_id")
 
 
 def create_run(db: Database, wf_id: str, version_id: str, flow: str, inputs: dict[str, Any], trigger: str,
@@ -237,14 +238,15 @@ def get_run(db: Database, run_id: str) -> dict[str, Any]:
 
 def list_runs(db: Database, *, workflow_id: str | None = None, flow: str | None = None,
               status: str | None = None, trigger: str | None = None, env: str | None = None,
-              since: str | None = None,
+              schedule_id: str | None = None, since: str | None = None,
               until: str | None = None, q: str | None = None, page: int = 1, size: int = 50) -> dict[str, Any]:
     conds, args = [], []
     if workflow_id:
         w = get_workflow_row(db, workflow_id)
         conds.append("r.workflow_id = ?")
         args.append(w["id"])
-    for col, val in (("r.flow_name", flow), ("r.trigger", trigger), ("r.env_name", env)):
+    for col, val in (("r.flow_name", flow), ("r.trigger", trigger), ("r.env_name", env),
+                     ("r.schedule_id", schedule_id)):
         if val:
             conds.append(f"{col} = ?")
             args.append(val)

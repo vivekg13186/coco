@@ -6,7 +6,7 @@ import type { Diagnostic, Symbols, Version, Workflow } from '~/types/api'
 
 const props = defineProps<{ tab: EditorTab }>()
 const toast = useToast()
-const { setDirty, setTitle, rekey } = useTabs()
+const { setDirty, setTitle, rekey, openNewSchedule } = useTabs()
 const { signals } = useSignals()
 
 const TEMPLATE = `from coco import step, flow, log
@@ -218,15 +218,18 @@ function startRun(flow?: string) {
       </span>
     </div>
 
-    <Splitter class="wf-body" :gutter-size="4">
-      <SplitterPanel :size="74" :min-size="40" class="editor-panel">
+    <Splitter class="wf-body" layout="vertical" :gutter-size="4">
+      <SplitterPanel :size="70" :min-size="25" class="editor-panel">
         <div v-if="loading" class="center"><ProgressSpinner style="width: 2rem; height: 2rem" /></div>
         <CocoEditor v-else ref="editor" v-model="source" :diagnostics="diagnostics" :symbols="symbols" @save="save" />
       </SplitterPanel>
-      <SplitterPanel :size="26" :min-size="18" class="side-panel">
+      <SplitterPanel :size="30" :min-size="8" class="bottom-panel">
         <Tabs v-model:value="sideTab" class="side-tabs">
           <TabList>
-            <Tab value="flows">Flows</Tab>
+            <Tab value="flows">
+              Flows
+              <Badge v-if="flows.length" :value="flows.length" severity="secondary" size="small" />
+            </Tab>
             <Tab value="problems">
               Problems
               <Badge v-if="diagnostics.length" :value="diagnostics.length" :severity="errors.length ? 'danger' : 'warn'" size="small" />
@@ -234,42 +237,47 @@ function startRun(flow?: string) {
             <Tab value="versions">Versions</Tab>
           </TabList>
           <TabPanels class="side-panels">
-            <TabPanel value="flows"><div class="side-scroll">
-              <div v-if="!flows.length" class="muted pad">No flows yet. Add a function with <code>@flow</code>.</div>
-              <div v-for="f in flows" :key="f.name" class="item" @click="jump(f)">
-                <div class="row">
-                  <span class="item-name grow">{{ f.name }}</span>
-                  <Button v-tooltip.left="canRun ? `Run ${f.name}` : 'Save a valid version first'" icon="pi pi-play"
-                          text rounded size="small" severity="success" :disabled="!canRun" @click.stop="startRun(f.name)" />
+            <TabPanel value="flows"><div class="side-scroll symbol-cols">
+              <section class="col">
+                <div class="section">Flows</div>
+                <div v-if="!flows.length" class="muted pad small">No flows yet. Add a function with <code>@flow</code>.</div>
+                <div v-for="f in flows" :key="f.name" class="item" @click="jump(f)">
+                  <div class="row">
+                    <span class="item-name grow">{{ f.name }}</span>
+                    <Button v-if="wf" v-tooltip.left="`Schedule ${f.name}`" icon="pi pi-calendar-plus" text rounded size="small"
+                            severity="secondary" class="run-btn" :aria-label="`Schedule ${f.name}`"
+                            @click.stop="openNewSchedule({ workflow: wf.name, flow: f.name })" />
+                    <Button v-tooltip.left="canRun ? `Run ${f.name}` : 'Save a valid version first'" icon="pi pi-play"
+                            text rounded size="small" severity="success" class="run-btn" :disabled="!canRun"
+                            :aria-label="`Run ${f.name}`" @click.stop="startRun(f.name)" />
+                  </div>
+                  <div class="mono muted sig">{{ signature(f) }}</div>
                 </div>
-                <div class="mono muted sig">{{ signature(f) }}</div>
-              </div>
-              <template v-if="symbols?.steps?.length">
+              </section>
+              <section class="col">
                 <div class="section">Steps</div>
-                <div v-for="s in symbols.steps" :key="s.name" class="item" @click="jump(s)">
+                <div v-if="!symbols?.steps?.length" class="muted pad small">No steps yet. Add a function with <code>@step</code>.</div>
+                <div v-for="s in symbols?.steps ?? []" :key="s.name" class="item" @click="jump(s)">
                   <div class="item-name">{{ s.name }}</div>
                   <div class="mono muted sig">{{ signature(s) }}</div>
                 </div>
-              </template>
-              <template v-if="symbols?.classes?.length">
+              </section>
+              <section v-if="symbols?.classes?.length" class="col">
                 <div class="section">Classes</div>
                 <div v-for="c in symbols.classes" :key="c.name" class="item" @click="jump(c)">
                   <div class="item-name">{{ c.name }}</div>
                   <div class="mono muted sig">{{ c.fields.map(x => `${x.name}: ${x.type}`).join(', ') }}</div>
                 </div>
-              </template>
+              </section>
             </div></TabPanel>
             <TabPanel value="problems"><div class="side-scroll">
               <div v-if="!diagnostics.length" class="muted pad"><i class="pi pi-check" /> No problems.</div>
-              <div v-for="(d, i) in diagnostics" :key="i" class="item problem" @click="jump(d)">
-                <div class="row">
-                  <i :class="d.severity === 'error' ? 'pi pi-times-circle err' : 'pi pi-exclamation-triangle warn'" />
-                  <span class="mono muted">{{ d.line }}:{{ d.col }}</span>
-                  <span class="mono muted">{{ d.code }}</span>
-                </div>
-                <div class="msg">{{ d.message }}</div>
+              <div v-for="(d, i) in diagnostics" :key="i" class="item problem row" @click="jump(d)">
+                <i :class="d.severity === 'error' ? 'pi pi-times-circle err' : 'pi pi-exclamation-triangle warn'" />
+                <span class="msg grow">{{ d.message }}</span>
                 <Button v-if="d.code === 'E235'" label="Fix" icon="pi pi-wrench" text size="small" class="fix-btn"
                         @click.stop="fixJsonLiterals(d)" />
+                <span class="mono muted where">{{ d.code }} · line {{ d.line }}:{{ d.col }}</span>
               </div>
               <div v-if="jsonProblems.length > 1" class="pad-sm">
                 <Button :label="`Fix all ${jsonProblems.length} JSON literals`" icon="pi pi-wrench" size="small" outlined
@@ -279,15 +287,13 @@ function startRun(flow?: string) {
             </div></TabPanel>
             <TabPanel value="versions"><div class="side-scroll">
               <div v-if="isNew" class="muted pad">Save to create version 1.</div>
-              <div v-for="v in versions" :key="v.id" class="item version">
-                <div class="row">
-                  <b>v{{ v.version }}</b>
-                  <Tag v-if="v.is_current" value="current" severity="info" class="small-tag" />
-                  <Tag :value="v.is_valid ? 'valid' : 'errors'" :severity="v.is_valid ? 'success' : 'danger'" class="small-tag" />
-                  <span class="grow" />
-                  <Button v-if="!v.is_current" label="Load" text size="small" @click="loadVersion(v)" />
-                </div>
-                <div class="muted small">{{ dateTime(v.created_at) }}</div>
+              <div v-for="v in versions" :key="v.id" class="item version row">
+                <b class="ver">v{{ v.version }}</b>
+                <span class="muted small when">{{ dateTime(v.created_at) }}</span>
+                <Tag :value="v.is_valid ? 'valid' : 'errors'" :severity="v.is_valid ? 'success' : 'danger'" class="small-tag" />
+                <Tag v-if="v.is_current" value="current" severity="info" class="small-tag" />
+                <span class="grow" />
+                <Button v-if="!v.is_current" label="Load" text size="small" @click="loadVersion(v)" />
               </div>
             </div></TabPanel>
           </TabPanels>
@@ -308,6 +314,8 @@ function startRun(flow?: string) {
   flex-direction: column;
 }
 .wf-head {
+  flex-wrap: wrap;
+  row-gap: 0.4rem;
   padding: 0.5rem 1rem;
   border-bottom: 1px solid var(--p-content-border-color);
 }
@@ -316,6 +324,8 @@ function startRun(flow?: string) {
   width: 14rem;
 }
 .desc {
+  flex: 1 1 12rem;
+  min-width: 10rem;
   max-width: 28rem;
 }
 .clickable {
@@ -331,9 +341,45 @@ function startRun(flow?: string) {
   min-height: 0;
   overflow: hidden;
 }
-.side-panel {
+.bottom-panel {
   min-height: 0;
   overflow: hidden;
+  border-top: 1px solid var(--p-content-border-color);
+}
+.symbol-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  align-content: start;
+}
+.symbol-cols .col {
+  min-width: 0;
+  border-right: 1px solid var(--p-content-border-color);
+}
+.symbol-cols .col:last-child {
+  border-right: 0;
+}
+.run-btn {
+  margin: -0.35rem 0;
+}
+.problem {
+  align-items: baseline;
+  gap: 0.6rem;
+}
+.problem .msg {
+  margin: 0;
+}
+.where {
+  white-space: nowrap;
+  font-size: 11.5px;
+}
+.version {
+  gap: 0.75rem;
+}
+.ver {
+  min-width: 2.5rem;
+}
+.when {
+  min-width: 10rem;
 }
 .side-tabs {
   height: 100%;
@@ -350,6 +396,9 @@ function startRun(flow?: string) {
 }
 .side-scroll {
   height: 100%;
+  overflow: auto;
+}
+.side-scroll.symbol-cols {
   overflow: auto;
 }
 .item {
@@ -389,8 +438,7 @@ function startRun(flow?: string) {
   margin-top: 2px;
 }
 .fix-btn {
-  margin-top: 2px;
-  padding-left: 0;
+  margin: -0.35rem 0;
 }
 .pad-sm {
   padding: 0.6rem 0.85rem;
@@ -410,7 +458,10 @@ function startRun(flow?: string) {
   padding: 0;
 }
 :deep(.side-tabs .p-tab) {
-  padding: 0.6rem 0.8rem;
-  font-size: 13px;
+  padding: 0.45rem 0.85rem;
+  font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
 }
 </style>

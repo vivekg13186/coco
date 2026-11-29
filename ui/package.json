@@ -12,6 +12,7 @@
   "dependencies": {
     "@primeuix/themes": "1.2.5",
     "@primevue/nuxt-module": "4.5.5",
+    "dockview-vue": "^8.10.0",
     "monaco-editor": "0.52.2",
     "nuxt": "3.21.11",
     "primeicons": "^7.0.0",
