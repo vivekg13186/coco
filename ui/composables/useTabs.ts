@@ -8,12 +8,13 @@ import type { DockviewApi, IDockviewPanel } from 'dockview-vue'
 // (open / close / setTitle / setDirty / rekey) and never talk to dockview directly.
 
 export type TabKind = 'wf' | 'run' | 'sch'
-export type ViewId = 'workflows' | 'runs' | 'schedulers' | 'environments' | 'notes'
+export type ViewId = 'workflows' | 'runs' | 'schedulers' | 'recipes' | 'environments' | 'notes'
 
 export const VIEWS: { id: ViewId; title: string; icon: string }[] = [
   { id: 'workflows', title: 'Workflows', icon: 'pi pi-sitemap' },
   { id: 'runs', title: 'Run History', icon: 'pi pi-list' },
   { id: 'schedulers', title: 'Schedulers', icon: 'pi pi-calendar-clock' },
+  { id: 'recipes', title: 'Recipes', icon: 'pi pi-box' },
   { id: 'environments', title: 'Environments', icon: 'pi pi-sliders-h' },
   { id: 'notes', title: 'Notes', icon: 'pi pi-book' },
 ]

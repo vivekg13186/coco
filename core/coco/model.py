@@ -45,10 +45,11 @@ class Param:
 class Import:
     module: str
     alias: str | None
-    names: list[str]             # for `from x import a, b`
+    names: list[str]             # for `from x import a, b`: the names bound (`b` for `a as b`)
     is_from: bool
     line: int
     node: ast.stmt | None = None
+    sources: list[str] = field(default_factory=list)  # for `from x import a as b`: the imported names (`a`)
 
     @property
     def bound(self) -> str:

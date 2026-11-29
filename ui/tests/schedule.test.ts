@@ -25,3 +25,22 @@ describe('schedule triggers', () => {
     expect(inZone('2026-11-30T08:00:00Z', 'Europe/Amsterdam')).toBe('Mon 30 Nov 09:00')
   })
 })
+
+import { callLine, exampleWorkflow } from '../utils/recipes'
+
+describe('recipe snippets', () => {
+  const step = {
+    name: 'update_page', line: 1,
+    inputs: [{ name: 'title', type: 'str' }, { name: 'space', type: 'str' }, { name: 'html', type: 'str' },
+      { name: 'message', type: 'str', optional: true, default: '' }],
+    outputs: [{ name: 'id', type: 'str' }, { name: 'version', type: 'int' }],
+  }
+  it('builds a call and an example workflow', () => {
+    expect(callLine('confluence', step)).toBe('result = confluence.update_page(title, space, html)')
+    const src = exampleWorkflow('confluence', step)
+    expect(src).toContain('from recipes import confluence')
+    expect(src).toContain('def main(title: str, space: str, html: str) -> dict:')
+    expect(src).toContain('# optional: message=""')
+    expect(src).toContain('    return result')
+  })
+})

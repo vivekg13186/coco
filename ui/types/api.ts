@@ -32,12 +32,31 @@ export interface ClassSymbol {
   fields: Param[]
 }
 
+export interface ImportMembers {
+  steps?: (Signature & { doc?: string })[]
+  flows?: (Signature & { doc?: string })[]
+  classes?: { name: string; fields: { name: string; type: string }[] }[]
+}
+
+export interface Recipe {
+  name: string
+  doc: string
+  path: string
+  usage: string
+  steps: (Signature & { doc?: string })[]
+  flows: (Signature & { doc?: string })[]
+  classes: ClassSymbol[]
+  is_valid: boolean
+  diagnostics: Diagnostic[]
+  source?: string
+}
+
 export interface Symbols {
   workflow: string
   classes: ClassSymbol[]
   steps: Signature[]
   flows: Signature[]
-  imports: { module: string; alias: string | null; names: string[]; kind: 'coco' | 'python' }[]
+  imports: ({ module: string; alias: string | null; names: string[]; kind: 'coco' | 'recipe' | 'python' } & ImportMembers)[]
   helpers: string[]
   globals: string[]
 }

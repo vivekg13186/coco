@@ -52,6 +52,7 @@ curl -N $B/runs/<run id>/stream          # every event in order, then `event: en
 | GET / PUT / DELETE | `/notes/{id}` | Read / update (title and/or body, up to 1 MB) / delete |
 | GET / POST | `/environments` | List / create `{name, data, description, is_default}`; `data` must be a JSON object |
 | GET / PUT / DELETE | `/environments/{id or name}` | Read / update (rename, values, default) / delete |
+| GET | `/recipes`, `/recipes/{name}` | Recipes with their steps, docs and validity (and the source, for one) |
 | GET / POST | `/schedules` | List (`?workflow=`) / create `{name, workflow, flow, trigger, timezone?, input, env?, enabled, overlap, misfire, description}` |
 | GET / PUT / DELETE | `/schedules/{id or name}` | Read (with `summary`, `next_run_at`, last run and message) / change any field / delete |
 | POST | `/schedules/{id}/run` | Start the schedule's run now (trigger `manual`, linked to the schedule) |

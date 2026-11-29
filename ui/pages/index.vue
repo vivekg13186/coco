@@ -133,6 +133,7 @@ const viewItems = computed(() => [
         <template #panel-workflows><div class="dock-pane"><WorkflowsTab /></div></template>
         <template #panel-runs><div class="dock-pane"><RunHistoryTab /></div></template>
         <template #panel-schedulers><div class="dock-pane"><SchedulersTab /></div></template>
+        <template #panel-recipes><div class="dock-pane"><RecipesTab /></div></template>
         <template #panel-environments><div class="dock-pane"><EnvironmentsTab /></div></template>
         <template #panel-notes><div class="dock-pane"><NotesTab /></div></template>
         <template #panel-workflow="{ api }">

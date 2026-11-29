@@ -45,7 +45,19 @@ onMounted(async () => {
   ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => emit('save'))
   applyExtras()
   watch(envs.effective, e => lang?.setEnvData((e?.data as Record<string, unknown>) ?? null, e?.name ?? null), { immediate: true })
+  loadRecipeNames()
 })
+
+// recipe names for `from recipes import ...`, fetched once per page
+let recipesLoaded = false
+async function loadRecipeNames() {
+  if (recipesLoaded || props.readOnly) return
+  recipesLoaded = true
+  try {
+    const r = await api.listRecipes()
+    lang?.setRecipes(r.items.map(x => ({ name: x.name, doc: x.doc })))
+  } catch { recipesLoaded = false }
+}
 
 function applyExtras() {
   const ed = editor.value

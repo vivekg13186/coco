@@ -35,6 +35,12 @@ const CONTEXT_MEMBERS: { label: string; doc: string }[] = [
 const GLOBAL_NAMES = GLOBALS.map(g => g.label)
 
 const symbolsByModel = new Map<string, Symbols>()
+let recipeNames: { name: string; doc: string }[] = []
+
+/** Recipe names for `from recipes import ...` completion. */
+export function setRecipes(list: { name: string; doc: string }[]) {
+  recipeNames = list
+}
 let registered = false
 let envData: Record<string, unknown> | null = null
 let envName: string | null = null
@@ -187,8 +193,26 @@ export function registerCoco(monaco: typeof Monaco) {
         }
       }
       const alias = before.match(/\b([A-Za-z_]\w*)\.$/)
-      const other = alias ? sym?.imports.find(i => i.kind === 'coco' && (i.alias ?? i.module) === alias[1]) : undefined
-      if (other) return { suggestions: [] }  // members of another workflow: not known here
+      const other = alias ? sym?.imports.find(i => i.kind !== 'python' && (i.alias ?? i.module) === alias[1]) : undefined
+      if (other) {
+        // steps, flows and classes of an imported workflow or recipe
+        return {
+          suggestions: [
+            ...(other.steps ?? []).map(s => ({ label: s.name, kind: K.Function, insertText: callSnippet(s), insertTextRules: Snippet,
+              detail: `step ${s.name}${signature(s)}`, documentation: s.doc ? { value: s.doc } : undefined, range })),
+            ...(other.flows ?? []).map(f => ({ label: f.name, kind: K.Module, insertText: callSnippet(f), insertTextRules: Snippet,
+              detail: `flow ${f.name}${signature(f)}`, documentation: f.doc ? { value: f.doc } : undefined, range })),
+            ...(other.classes ?? []).map(c => ({ label: c.name, kind: K.Class, insertText: c.name,
+              detail: `class ${c.name}`, documentation: c.fields.map(f => `${f.name}: ${f.type}`).join('\n'), range })),
+          ],
+        }
+      }
+      if (/^\s*from\s+recipes\s+import\s+(?:[\w\s,]*,\s*)?$/.test(before)) {
+        return {
+          suggestions: recipeNames.map(r => ({ label: r.name, kind: K.Module, insertText: r.name, detail: 'recipe',
+            documentation: r.doc ? { value: r.doc } : undefined, range })),
+        }
+      }
       if (alias) {
         // fields of a declared class are unknown here (no types per variable), so offer class fields by name
         const fields = new Map<string, string>()
@@ -205,6 +229,7 @@ export function registerCoco(monaco: typeof Monaco) {
         ['stepn', '@step\ndef ${1:name}(${2:value}: ${3:str}) -> {"${4:a}": ${5:int}, "${6:b}": ${7:str}}:\n\treturn {"$4": ${8:0}, "$6": ${9:""}}', 'Step with named outputs'],
         ['class', 'class ${1:Name}:\n\t${2:field}: ${3:str}', 'New data class (validated, like a pydantic model)'],
         ['imp', 'from coco import step, flow, log, env', 'Import the coco API'],
+        ['recipe', 'from recipes import ${1:name}', 'Use a recipe: ready-made steps (see the Recipes view)'],
         ['if', 'if ${1:condition}:\n\t$0', 'if block'],
         ['for', 'for ${1:i} in range(${2:n}):\n\t$0', 'for over a range'],
         ['foreach', 'for ${1:item} in ${2:items}:\n\t$0', 'for over a list'],
@@ -286,6 +311,28 @@ export function registerCoco(monaco: typeof Monaco) {
       const flow = sym.flows.find(f => f.name === w.word)
       const cls = sym.classes.find(c => c.name === w.word)
       let text: string | null = null
+      const imp = sym.imports.find(i => i.kind !== 'python' && (i.alias ?? i.module) === w.word)
+      if (imp) {
+        const members = [...(imp.steps ?? []).map(s => `${w.word}.${s.name}${signature(s)}`),
+          ...(imp.flows ?? []).map(f => `${w.word}.${f.name}${signature(f)}`)]
+        return {
+          range: new monaco.Range(position.lineNumber, w.startColumn, position.lineNumber, w.endColumn),
+          contents: [{ value: '```python\n' + `${imp.kind} ${imp.module}\n` + members.join('\n') + '\n```' }],
+        }
+      }
+      // a member of an imported workflow or recipe: `confluence.update_page`
+      const line = model.getLineContent(position.lineNumber)
+      const qual = line.slice(0, w.startColumn - 1).match(/([A-Za-z_]\w*)\.$/)
+      const owner = qual ? sym.imports.find(i => i.kind !== 'python' && (i.alias ?? i.module) === qual[1]) : undefined
+      const member = owner ? [...(owner.steps ?? []), ...(owner.flows ?? [])].find(m => m.name === w.word) : undefined
+      if (member) {
+        const kind = owner!.steps?.includes(member as never) ? 'step' : 'flow'
+        return {
+          range: new monaco.Range(position.lineNumber, w.startColumn, position.lineNumber, w.endColumn),
+          contents: [{ value: '```python\n' + sigText(kind, member) + '\n```' },
+            ...((member as { doc?: string }).doc ? [{ value: (member as { doc?: string }).doc! }] : [])],
+        }
+      }
       if (step) text = sigText('step', step)
       else if (flow) text = sigText('flow', flow)
       else if (cls) text = `class ${cls.name}:\n${cls.fields.map(f => `    ${f.name}: ${f.type}`).join('\n')}`

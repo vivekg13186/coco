@@ -199,3 +199,18 @@ def test_scheduler_thread_runs_on_its_own(tmp_path):
         rid = c.get(f"{API}/schedules/greet").json()["last_run_id"]
         assert rid
         wait_done(c, rid)
+
+
+def test_recipes_api(client):
+    items = client.get(f"{API}/recipes").json()["items"]
+    conf = next(i for i in items if i["name"] == "confluence")
+    assert conf["is_valid"] and conf["usage"] == "from recipes import confluence"
+    assert conf["steps"][0]["name"] == "update_page" and "storage format" in conf["steps"][0]["doc"]
+    full = client.get(f"{API}/recipes/confluence").json()
+    assert "def update_page" in full["source"]
+    assert client.get(f"{API}/recipes/nope").status_code == 404
+    # a workflow using the recipe validates
+    src = ("from coco import flow\nfrom recipes import confluence\n@flow\ndef publish(html: str) -> dict:\n"
+           "    page = confluence.update_page(\"Notes\", \"ENG\", html)\n    return page\n")
+    r = client.post(f"{API}/workflows", json={"name": "publisher", "source": src}).json()
+    assert r["current_version"]["is_valid"] is True

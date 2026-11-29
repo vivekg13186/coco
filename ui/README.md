@@ -39,6 +39,7 @@ npx vue-tsc --noEmit   # type check
 | `components/EnvironmentsTab.vue`, `composables/useEnvs.ts` | Environments: list, JSON editor, default flag; the environment selected for new runs |
 | `composables/useTabs.ts` | The dock controller: views and items (`wf:`, `run:`, `sch:`) as dockview panels, placement (a run opens beside its editor), dirty flags, close guard, layout presets, maximize / float, layout saved to `localStorage`, `?tab=` in the URL |
 | `components/WorkflowsTab.vue`, `RunHistoryTab.vue`, `SchedulersTab.vue` | Overview tables |
+| `components/RecipesTab.vue`, `utils/recipes.ts` | Recipes view: recipe list, steps with signatures and docs, copy call, *Try it* (a new workflow calling the step), source |
 | `components/ScheduleEditor.vue`, `utils/schedule.ts` | Schedule editor: cron / interval / once trigger with presets, time zone, live preview of the next runs, input, environment, overlap and missed-run options, recent runs |
 | `components/WorkflowEditor.vue` | Monaco editor, live `/validate`, Flows / Problems / Versions panel, Save, Run |
 | `components/RunDialog.vue`, `FlowInputForm.vue` | Flow input as a generated form or JSON |

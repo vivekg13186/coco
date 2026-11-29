@@ -1,5 +1,5 @@
 import type {
-  Schedule, ScheduleBody, SchedulePreview,
+  Schedule, ScheduleBody, SchedulePreview, Recipe,
   CocoEvent, Environment, EventPage, Health, Note, Page, Run, ValidateResult, Version, Workflow,
 } from '~/types/api'
 
@@ -98,6 +98,9 @@ export const api = {
   createNote: (body: { title?: string; body?: string } = {}) => request<Note>('POST', '/notes', body),
   updateNote: (id: string, body: { title?: string; body?: string }) => request<Note>('PUT', `/notes/${id}`, body),
   deleteNote: (id: string) => request<void>('DELETE', `/notes/${id}`),
+
+  listRecipes: () => request<{ items: Recipe[]; folders: string[] }>('GET', '/recipes'),
+  getRecipe: (name: string) => request<Recipe>('GET', `/recipes/${encodeURIComponent(name)}`),
 
   listSchedules: (workflow?: string) =>
     request<{ items: Schedule[]; timezone: string; scheduler: boolean }>('GET', '/schedules', undefined, { workflow }),

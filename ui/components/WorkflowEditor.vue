@@ -27,13 +27,14 @@ const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
 
 const isNew = computed(() => props.tab.id.startsWith('new-'))
 const wf = ref<Workflow | null>(null)
-const source = ref(isNew.value ? TEMPLATE : '')
+const startParams = (props.tab.params ?? {}) as { source?: string; name?: string }
+const source = ref(isNew.value ? (startParams.source ?? TEMPLATE) : '')
 const savedSource = ref(isNew.value ? '' : '')
 const description = ref('')
 const savedDescription = ref('')
 const diagnostics = ref<Diagnostic[]>([])
 const symbols = ref<Symbols | null>(null)
-const name = ref(isNew.value ? 'my_workflow' : '')
+const name = ref(isNew.value ? (startParams.name ?? 'my_workflow') : '')
 const savedName = ref('')
 const versions = ref<Version[]>([])
 const loading = ref(!isNew.value)

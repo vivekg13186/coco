@@ -15,8 +15,9 @@ from . import dsl
 from .checker import Checker, FlowIR, find_python_module
 from .diagnostics import CocoCompileError, Diagnostic
 from .events import Event, RunResult
-from .model import Module, Param, TypeRef
+from .model import Import, Module, Param, TypeRef
 from .parser import parse
+from .recipes import find_recipe, list_recipes
 from .runtime import Execution, StepContext
 
 Loader = Callable[[str], "str | None"]
@@ -73,31 +74,61 @@ class _Analysis:
         return not any(d.severity == "error" for d in self.diagnostics)
 
 
+def _imported_workflows(imp: Import, loader: Loader | None) -> list[tuple[str, str, str, str]] | None:
+    """What an import brings in: (bound name, workflow name, cycle key, source) for each workflow or recipe,
+    or None for a plain Python import."""
+    if imp.is_from and imp.module == "recipes":
+        out = []
+        for bound, src_name in zip(imp.names, imp.sources or imp.names):
+            r = find_recipe(src_name)
+            out.append((bound, src_name, f"recipes.{src_name}", r.source if r else ""))
+        return out
+    if not imp.is_from and imp.module.startswith("recipes.") and imp.module.count(".") == 1:
+        src_name = imp.module.split(".", 1)[1]
+        r = find_recipe(src_name)
+        return [(imp.alias or "", src_name, imp.module, r.source if r else "")]
+    src = loader(imp.module) if loader else None
+    if src is None:
+        return None
+    return [(imp.bound, imp.module, imp.module, src)]
+
+
 def _analyze(source: str, filename: str, loader: Loader | None, stack: tuple[str, ...],
              name: str | None) -> _Analysis:
     mod, diags = parse(source, filename, name or workflow_name(filename))
     imports: dict[str, Program] = {}
     for imp in mod.imports:
         top = imp.module.split(".")[0]
-        src = loader(imp.module) if loader else None
-        if src is not None:
-            if imp.is_from:
-                diags.append(Diagnostic(imp.line, 1, f"`{imp.module}` is a workflow; use `import {imp.module}` "
-                                                     f"and call `{imp.module}.name(...)`", code="E236"))
+        found = _imported_workflows(imp, loader)
+        if found is None:
+            if top == "recipes":
+                diags.append(Diagnostic(imp.line, 1, "import recipes with `from recipes import name`", code="E237"))
+            elif not find_python_module(top):
+                diags.append(Diagnostic(imp.line, 1, f"no workflow or Python module named `{imp.module}`",
+                                        code="E230"))
+            continue
+        if imp.is_from and imp.module != "recipes":
+            diags.append(Diagnostic(imp.line, 1, f"`{imp.module}` is a workflow; use `import {imp.module}` "
+                                                 f"and call `{imp.module}.name(...)`", code="E236"))
+            continue
+        for bound, wf_name, key, src in found:
+            if not bound:
+                diags.append(Diagnostic(imp.line, 1, f"use `from recipes import {wf_name}` (or `import {key} as "
+                                                     f"{wf_name}`)", code="E237"))
                 continue
-            if imp.module in stack or imp.module == mod.name:
-                diags.append(Diagnostic(imp.line, 1, "import cycle: " + " -> ".join(stack + (imp.module,)),
-                                        code="E231"))
+            if key.startswith("recipes.") and not src:
+                avail = ", ".join(r.name for r in list_recipes()) or "none"
+                diags.append(Diagnostic(imp.line, 1, f"no recipe named `{wf_name}` (available: {avail})", code="E237"))
+                continue
+            if key in stack or key == mod.name:
+                diags.append(Diagnostic(imp.line, 1, "import cycle: " + " -> ".join(stack + (key,)), code="E231"))
                 continue
             try:
-                imports[imp.bound] = compile(src, f"{imp.module}.coco", loader, name=imp.module,
-                                             _stack=stack + (mod.name, imp.module))
+                imports[bound] = compile(src, f"{key}.coco", loader, name=wf_name, _stack=stack + (mod.name, key))
             except CocoCompileError as e:
                 n = sum(1 for d in e.diagnostics if d.severity == "error")
-                diags.append(Diagnostic(imp.line, 1, f"workflow `{imp.module}` has {n} error(s)", code="E232"))
-        elif not find_python_module(top):
-            diags.append(Diagnostic(imp.line, 1, f"no workflow or Python module named `{imp.module}`",
-                                    code="E230"))
+                what = "recipe" if key.startswith("recipes.") else "workflow"
+                diags.append(Diagnostic(imp.line, 1, f"{what} `{wf_name}` has {n} error(s)", code="E232"))
     irs: dict[str, FlowIR] = {}
     if mod.tree is not None:
         irs = Checker(mod, imports, diags).run()
@@ -131,17 +162,49 @@ def _sig(params: list[Param] | None) -> list[dict[str, Any]] | None:
     return out
 
 
+def _import_symbols(mod: Module, imports: dict[str, "Program"]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for i in mod.imports:
+        if i.is_from and i.module == "recipes":
+            for bound, src in zip(i.names, i.sources or i.names):
+                prog = imports.get(bound)
+                out.append({"module": f"recipes.{src}", "alias": bound, "names": [], "kind": "recipe",
+                            **(_members(prog) if prog else {})})
+            continue
+        prog = imports.get(i.bound) if not i.is_from else None
+        kind = ("recipe" if i.module.startswith("recipes.") else "coco") if prog else "python"
+        out.append({"module": i.module, "alias": i.alias, "names": i.names, "kind": kind,
+                    **(_members(prog) if prog else {})})
+    return out
+
+
+def _members(prog: "Program") -> dict[str, Any]:
+    m = prog.module
+    return {"steps": [{"name": s.name, "inputs": _sig(s.params), "outputs": _sig(s.outputs), "doc": _doc(s.node)}
+                      for s in m.steps],
+            "flows": [{"name": f.name, "inputs": _sig(f.params), "outputs": _sig(f.outputs or []), "doc": _doc(f.node)}
+                      for f in m.flows],
+            "classes": [{"name": c.name, "fields": [{"name": f.name, "type": str(f.type)} for f in c.fields]}
+                        for c in m.classes]}
+
+
+def _doc(node: Any) -> str:
+    try:
+        return ast.get_docstring(node) or ""
+    except TypeError:
+        return ""
+
+
 def _symbols(mod: Module, imports: dict[str, "Program"]) -> dict[str, Any]:
     return {
         "workflow": mod.name,
         "classes": [{"name": c.name, "line": c.line,
                      "fields": [{"name": f.name, "type": str(f.type)} for f in c.fields]} for c in mod.classes],
-        "steps": [{"name": s.name, "line": s.line, "inputs": _sig(s.params), "outputs": _sig(s.outputs)}
-                  for s in mod.steps],
+        "steps": [{"name": s.name, "line": s.line, "inputs": _sig(s.params), "outputs": _sig(s.outputs),
+                   "doc": _doc(s.node)} for s in mod.steps],
         "flows": [{"name": f.name, "line": f.line, "inputs": _sig(f.params), "outputs": _sig(f.outputs or [])}
                   for f in mod.flows],
-        "imports": [{"module": i.module, "alias": i.alias, "names": i.names,
-                     "kind": "coco" if i.bound in imports and not i.is_from else "python"} for i in mod.imports],
+        "imports": _import_symbols(mod, imports),
         "helpers": list(mod.helpers),
         "globals": GLOBALS,
     }
@@ -194,6 +257,8 @@ class _Lowering(ast.NodeTransformer):
                 if not names:
                     continue
                 st.names = names
+            elif isinstance(st, ast.ImportFrom) and st.module == "recipes":
+                continue  # recipes are bound as proxies
             elif isinstance(st, ast.ClassDef) and not st.bases and not st.keywords:
                 st.bases = [ast.copy_location(ast.Name("_coco_Model", ast.Load()), st)]
             body.append(st)

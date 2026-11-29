@@ -44,6 +44,13 @@ Outputs come from `->`: `-> T` is one output `result`, `-> {"a": T, "b": U}` nam
 outputs `result1`, `result2`, `-> None` none, and no hint means "whatever the step returns". Types are
 lenient like Python hints: unknown types are `Any`, and type mismatches in flows are warnings.
 
+## Recipes
+
+`from recipes import confluence` imports a recipe: a workflow file from a recipe folder (`COCO_RECIPES`,
+`~/.coco/recipes`, then the repository's `recipes/`). Its steps are called like steps of an imported
+workflow (`confluence.update_page(...)`). `coco.list_recipes()` and `coco.find_recipe(name)` find them.
+See `recipes/README.md`.
+
 ## Logging
 
 Logging works like the JavaScript console, from steps and flows. Every call becomes an event in the run

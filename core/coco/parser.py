@@ -206,7 +206,7 @@ def parse(source: str, filename: str = "<coco>", name: str = "workflow") -> tupl
             if node.module == "coco" or (node.module or "").startswith("coco."):
                 continue
             mod.imports.append(Import(node.module or "", None, [a.asname or a.name for a in node.names], True, line,
-                                      node))
+                                      node, [a.name for a in node.names]))
             continue
         if isinstance(node, ast.ClassDef):
             fields = []

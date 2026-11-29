@@ -316,6 +316,30 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
         return store.list_runs(db, workflow_id=workflow_id, flow=flow, status=status, trigger=trigger, env=env,
                                schedule_id=schedule_id, since=since, until=until, q=q, page=pg[0], size=pg[1])
 
+    # -- recipes: ready-made steps from the recipe folders
+    def recipe_info(r: "coco.Recipe", with_source: bool = False) -> dict:
+        src = r.source
+        sym = coco.symbols(src, f"recipes.{r.name}.coco", name=r.name)
+        diags = coco.check(src, f"recipes.{r.name}.coco", name=r.name)
+        out = {"name": r.name, "doc": r.doc, "path": str(r.path), "usage": f"from recipes import {r.name}",
+               "steps": sym["steps"], "flows": sym["flows"], "classes": sym["classes"],
+               "is_valid": not any(d.severity == "error" for d in diags), "diagnostics": [d.to_dict() for d in diags]}
+        if with_source:
+            out["source"] = src
+        return out
+
+    @api.get("/recipes")
+    def list_recipes():
+        return {"items": [recipe_info(r) for r in coco.list_recipes()],
+                "folders": [str(d) for d in coco.recipe_dirs()]}
+
+    @api.get("/recipes/{name}")
+    def get_recipe(name: str):
+        r = coco.find_recipe(name)
+        if r is None:
+            raise ApiError(404, "not_found", f"no recipe named `{name}`")
+        return recipe_info(r, with_source=True)
+
     # -- schedules
     @api.get("/schedules")
     def list_schedules(workflow: str | None = None):
