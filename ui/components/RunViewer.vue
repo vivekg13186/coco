@@ -49,6 +49,13 @@ const filtered = computed(() => events.value.filter(e => matches(e, cats.value, 
 const selected = computed<CocoEvent | null>(() =>
   events.value.find(e => e.seq === selectedSeq.value) ?? null)
 const tree = computed(() => buildRunTree(events.value))
+const httpCount = computed(() => events.value.filter(e => e.type === 'http').length)
+const httpFailed = computed(() => events.value.some(e => e.type === 'http'
+  && (e.payload?.error || (e.payload?.status ?? 0) >= 400)))
+function locateSeq(seq: number) {
+  const ev = events.value.find(e => e.seq === seq)
+  if (ev) locate(ev)
+}
 const logs = computed(() => events.value.filter(isLog))
 const logErrors = computed(() => logs.value.some(e => logLevel(e) === 'error'))
 const logWarnings = computed(() => logs.value.some(e => logLevel(e) === 'warning'))
@@ -228,6 +235,7 @@ const kindLabel: Record<string, string> = { flow: 'flow', subflow: 'sub-flow', s
       <TabList>
         <Tab value="events">Events <Badge :value="events.length" severity="secondary" size="small" /></Tab>
         <Tab value="console">Console <Badge v-if="logs.length" :value="logs.length" :severity="logErrors ? 'danger' : (logWarnings ? 'warn' : 'secondary')" size="small" /></Tab>
+        <Tab value="network">Network <Badge v-if="httpCount" :value="httpCount" :severity="httpFailed ? 'danger' : 'secondary'" size="small" /></Tab>
         <Tab value="steps">Steps</Tab>
         <Tab value="io">Input / Output</Tab>
       </TabList>
@@ -305,6 +313,10 @@ const kindLabel: Record<string, string> = { flow: 'flow', subflow: 'sub-flow', s
               </div>
             </div>
           </div>
+        </TabPanel>
+
+        <TabPanel value="network">
+          <div class="pane"><HttpInspector :events="events" :live="live" @locate="locateSeq" /></div>
         </TabPanel>
 
         <TabPanel value="steps">

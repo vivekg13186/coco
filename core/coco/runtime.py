@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from .checker import (AssignIR, ExprIR, BUILTINS, BreakIR, CallIR, ContinueIR, DeclIR, FlowIR, ForIR, IfIR, LogIR,
                       ReturnIR, is_tuple_outputs)
 from . import dsl
+from . import httpcapture
 from .dsl import _local
 from .diagnostics import CocoRuntimeError
 from .env import EnvView
@@ -217,6 +218,7 @@ class Execution:
     # -- entry point
     def run(self, flow_name: str, inputs: dict[str, Any] | None) -> RunResult:
         _install_print_capture()
+        httpcapture.install()
         t0 = time.perf_counter()
         prog = self.program
         started: dict[str, Any] = {"flow": flow_name, "input": to_jsonable(inputs or {})}

@@ -21,10 +21,18 @@ Settings come from the run environment, under `baw`:
 
 - `base_url` is the server without `/rest/...`; on Cloud Pak include the context path, for example
   `https://cpd-host/bas`.
-- Credentials: `username` + `password` (basic auth), or `token` (sent as `Authorization: Bearer ...`), or
-  `authorization` (the whole header value, for example `ZenApiKey <base64 of user:apikey>`).
+- Credentials, first match wins:
+  - `authorization`: the whole Authorization header value, sent as it is;
+  - `username` + `api_key`: a Cloud Pak Platform UI (Zen) API key, sent as `Authorization: ZenApiKey <base64 of
+    username:api_key>` (generate one under Profile and settings > API key);
+  - `token`: a Zen access token, sent as `Authorization: Bearer ...` (an IAM token or an API key here gives 401);
+  - `username` + `password`: basic auth (traditional BAW; on Cloud Pak use an API key instead).
 - A CSRF token is fetched from `/bpm/system/login` before the first call and sent as `BPMCSRFToken`; an
   expired token is renewed once. Set `"csrf": false` for servers without CSRF protection.
+- Requests carry `Origin` and `Referer` headers for `base_url`'s host, which BAW's CSRF filter checks;
+  `"referer": false` leaves them out. Parameters go in the query string; `"form_body": true` sends POST
+  parameters as a form body instead (long values always go in the body).
+- Every request and response shows in the run's Network tab (Coco's HTTP inspector), secrets masked.
 - Optional: `"timeout"` in seconds (default 30), `"verify_ssl": false` for self-signed certificates.
 
 Use another environment key with `settings="baw_test"` to talk to more than one server.
@@ -32,9 +40,11 @@ Use another environment key with `settings="baw_test"` to talk to more than one 
 Services are named `<process app or toolkit acronym>@<service name>` (for example `HR@Create Requisition`)
 or by their model ID (`1.0ff035eb-...`). Task IDs are the numeric `tkiid` of a task.
 """
+import base64
 import json
 import re
 from typing import Any
+from urllib.parse import urlencode, urlsplit
 from xml.sax.saxutils import escape, quoteattr
 
 import requests
@@ -56,8 +66,11 @@ class BawError(Exception):
 def _settings(key: str) -> dict:
     cfg = env.get(key)
     if not cfg:
-        raise BawError(f"the run environment has no `{key}` settings: add base_url and credentials "
-                       f"(username and password, or token) to an environment and run with it")
+        if not len(env):
+            raise BawError(f"this run has no environment, so there are no `{key}` settings: choose the "
+                           f"environment that holds them when you start the run (or make it the default)")
+        raise BawError(f"the run environment has no `{key}` settings (its keys: {', '.join(sorted(env)) or 'none'}): "
+                       f"add base_url and credentials (username and password, or token) under `{key}`")
     cfg = dict(cfg.to_dict() if hasattr(cfg, "to_dict") else cfg)
     base = str(cfg.get("base_url") or "").strip().rstrip("/")
     if not base:
@@ -77,36 +90,62 @@ def _client(key: str) -> dict:
     s.headers["Accept"] = "application/json"
     s.verify = cfg.get("verify_ssl", True)
     if cfg.get("authorization"):
-        s.headers["Authorization"] = str(cfg["authorization"])
+        s.headers["Authorization"] = str(cfg["authorization"]).strip()
+        auth = "the `authorization` header"
+    elif cfg.get("api_key"):
+        if not cfg.get("username"):
+            raise BawError("`api_key` needs `username` too (the user the API key belongs to)")
+        pair = f"{str(cfg['username']).strip()}:{str(cfg['api_key']).strip()}".encode()
+        s.headers["Authorization"] = "ZenApiKey " + base64.b64encode(pair).decode()
+        auth = f"the API key of `{cfg['username']}` (ZenApiKey)"
     elif cfg.get("token"):
-        s.headers["Authorization"] = f"Bearer {cfg['token']}"
+        token = str(cfg["token"]).strip()
+        if token.lower().startswith(("bearer ", "zenapikey ", "basic ")):
+            raise BawError("`token` should be the token alone; put a full header value in `authorization`")
+        s.headers["Authorization"] = f"Bearer {token}"
+        auth = "the bearer `token`"
     elif cfg.get("username") and cfg.get("password"):
         s.auth = (str(cfg["username"]), str(cfg["password"]))
+        auth = f"basic auth as `{cfg['username']}`"
     else:
-        raise BawError("no credentials: set `username` and `password`, or `token`, or `authorization`")
-    return {"cfg": cfg, "base": cfg["base_url"], "session": s, "csrf_done": not cfg.get("csrf", True)}
+        raise BawError("no credentials: set `username` and `password`, or `username` and `api_key`, or `token`, "
+                       "or `authorization`")
+    # Same-origin Origin/Referer: BAW's CSRF filter on /rest/bpm/wle checks them on POST and PUT.
+    origin = urlsplit(cfg["base_url"])
+    if cfg.get("referer", True) and origin.scheme and origin.netloc:
+        s.headers["Origin"] = f"{origin.scheme}://{origin.netloc}"
+        s.headers["Referer"] = cfg["base_url"] + "/"
+    return {"cfg": cfg, "base": cfg["base_url"], "session": s, "auth": auth,
+            "csrf_done": not cfg.get("csrf", True)}
+
+
+def _send(c: dict, method: str, url: str, **kw: Any) -> requests.Response:
+    """Send one request. Coco records every request a step makes (headers, bodies, status, timing, secrets
+    masked) as an `http` event: see the run's Network tab."""
+    try:
+        return c["session"].request(method, url, timeout=c["cfg"].get("timeout", 30), **kw)
+    except requests.RequestException as e:
+        raise BawError(f"{method} {url} failed: {e}") from None
 
 
 def _login(c: dict) -> None:
     """Get a CSRF token (BAW 18.0.0.1 and later); older servers have no login API and need none."""
     url = f"{c['base']}/bpm/system/login"
-    try:
-        # the Swagger spelling (refresh_groups) and the one in older docs (refresh-groups)
-        r = c["session"].post(url, json={"refresh_groups": False, "requested_lifetime": 7200,
-                                         "refresh-groups": False, "requested-lifetime": 7200},
-                              headers={"Content-Type": "application/json"}, timeout=c["cfg"].get("timeout", 30))
-    except requests.RequestException as e:
-        raise BawError(f"POST {url} failed: {e}") from None
+    # the Swagger spelling (refresh_groups) and the one in older docs (refresh-groups)
+    r = _send(c, "POST", url, json={"refresh_groups": False, "requested_lifetime": 7200,
+                                    "refresh-groups": False, "requested-lifetime": 7200},
+              headers={"Content-Type": "application/json"})
     if r.status_code == 404:
         c["csrf_done"] = True
         return
     if r.status_code >= 400:
-        raise BawError(f"POST {url} -> {r.status_code}{_hint(r.status_code)}: {_detail(r)}")
+        raise BawError(f"POST {url} -> {r.status_code}{_hint(r.status_code, c)}: {_detail(r)}")
     try:
         token = r.json().get("csrf_token")
     except ValueError:
-        raise BawError(f"POST {url} did not return JSON (is base_url right, and are the credentials "
-                       f"accepted?): {r.text[:200]}") from None
+        raise BawError(f"POST {url} did not return JSON: the server answered with a page instead (often a "
+                       f"login page: the credentials, {c['auth']}, were not accepted, or base_url is not the "
+                       f"API's root, e.g. https://<host>/bas on Cloud Pak): {r.text[:200]}") from None
     if token:
         c["session"].headers["BPMCSRFToken"] = token
     c["csrf_done"] = True
@@ -120,19 +159,25 @@ def _call(c: dict, method: str, path: str, *, params: dict | None = None, form: 
     if not c["csrf_done"]:
         _login(c)
     url = f"{c['base']}{STD_API if standard else API}{path}"
+    if form is not None and not c["cfg"].get("form_body") and len(urlencode(form)) < 6000:
+        # parameters in the query string, as IBM's samples do; a form body only for long values, since BAW's
+        # CSRF filter blocks form posts it cannot trace to its own pages
+        params, form = {**(params or {}), **form}, None
     for attempt in (1, 2):
-        try:
-            r = c["session"].request(method, url, params=params, data=form, json=json_body,
-                                     timeout=c["cfg"].get("timeout", 30))
-        except requests.RequestException as e:
-            raise BawError(f"{method} {url} failed: {e}") from None
+        r = _send(c, method, url, params=params, data=form, json=json_body)
         if r.status_code == 403 and "CWTBG0651E" in r.text and attempt == 1 and c["cfg"].get("csrf", True):
             log("the CSRF token was not accepted; getting a new one")
             _login(c)
             continue
         break
+    if r.status_code == 403 and "CSRF Filtering" in r.text:
+        raise BawError(f"{method} {path} -> 403: BAW's CSRF filter blocked the request (it sent BPMCSRFToken "
+                       f"{'yes' if 'BPMCSRFToken' in c['session'].headers else 'no'}, Origin "
+                       f"{c['session'].headers.get('Origin', 'none')}). Check that `base_url` is the host the "
+                       f"server is reached on (the Origin must match it or be in the server's allowed referers), "
+                       f"and that `csrf` is not false: {_detail(r)}")
     if r.status_code >= 400:
-        raise BawError(f"{method} {path} -> {r.status_code}{_hint(r.status_code)}: {_detail(r)}")
+        raise BawError(f"{method} {path} -> {r.status_code}{_hint(r.status_code, c)}: {_detail(r)}")
     if not r.content:
         return {}
     try:
@@ -146,9 +191,12 @@ def _call(c: dict, method: str, path: str, *, params: dict | None = None, form: 
     return body.get("data", body)
 
 
-def _hint(code: int) -> str:
-    return {401: " (check the username and password or token)", 403: " (the user may not have permission)",
-            404: " (not found: check the name or ID)"}.get(code, "")
+def _hint(code: int, c: dict | None = None) -> str:
+    if code == 401:
+        used = c["auth"] if c else "the credentials"
+        return (f" (the server did not accept {used}. On Cloud Pak use `username` + `api_key`, or a Zen access "
+                f"token as `token`, not an IAM token; basic auth works on traditional BAW)")
+    return {403: " (the user may not have permission)", 404: " (not found: check the name or ID)"}.get(code, "")
 
 
 def _detail(r: requests.Response) -> str:
@@ -156,6 +204,8 @@ def _detail(r: requests.Response) -> str:
         body = r.json()
     except ValueError:
         return r.text[:500]
+    if not isinstance(body, dict):
+        return str(body)[:500]
     data = body.get("Data") or body.get("data") or body
     if isinstance(data, dict):
         num = data.get("errorNumber") or data.get("error_number") or ""

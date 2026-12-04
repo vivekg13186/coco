@@ -169,7 +169,7 @@ def test_version_conflict_is_retried(fake):
 
 def test_errors_are_clear(fake):
     res = run({})
-    assert "no `confluence` settings" in res.error["message"]
+    assert "this run has no environment" in res.error["message"]
     res = run(cloud_env(), space="NOPE")
     assert "no space with key `NOPE`" in res.error["message"]
     res = run({"confluence": {"base_url": FAKE_BASE}})

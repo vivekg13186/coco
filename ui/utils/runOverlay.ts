@@ -4,6 +4,8 @@
 import type { CocoEvent } from '~/types/api'
 import type { Block, CallBlock, FlowTree, ForBlock, IfBlock } from '~/types/visual'
 import { walkBlocks } from '~/utils/visual'
+import type { HttpCall } from '~/utils/http'
+import { httpCalls } from '~/utils/http'
 
 export type CardStatus = 'running' | 'succeeded' | 'failed' | 'cancelled' | 'skipped'
 
@@ -20,6 +22,7 @@ export interface CardExec {
   error?: { message?: string; type?: string; code?: string; [k: string]: unknown } | null
   duration_ms?: number | null
   logs: RunLog[]
+  http: HttpCall[]                       // HTTP calls the step made
   arm?: string                           // condition cards: the branch taken
   items?: unknown[]                      // loop cards: the item of each iteration
 }
@@ -147,7 +150,7 @@ export function buildOverlay(tree: FlowTree, events: CocoEvent[], terminal: bool
         counts.set(path, (counts.get(path) ?? 0) + 1)
         const r = resolvePath(tree, nums, path, occ)!
         const ex: CardExec = { key: `${path}#${occ(path)}`, path, iters: r.iters, status: 'running',
-          input: p.input as Record<string, unknown>, logs: [] }
+          input: p.input as Record<string, unknown>, logs: [], http: [] }
         execs.set(ex.key, ex)
         card(r.block).execs.push(ex)
         break
@@ -177,11 +180,19 @@ export function buildOverlay(tree: FlowTree, events: CocoEvent[], terminal: bool
         ex?.logs.push({ level: String(p.level ?? 'info'), message: logMessage(ev), seq: ev.seq })
         break
       }
+      case 'http': {
+        const r = resolvePath(tree, nums, path, occ)
+        if (!r || r.block.kind !== 'call') break
+        const ex = execFor(r, path)
+        const call = httpCalls([ev])[0]
+        if (ex && call) ex.http.push(call)
+        break
+      }
       case 'branch.taken': {
         const r = resolvePath(tree, nums, path, occ)
         if (!r || r.block.kind !== 'if') { unplaced++; break }
         card(r.block).execs.push({ key: `${path}@${ev.seq}`, path, iters: r.iters, status: 'succeeded',
-          arm: String(p.arm ?? ''), logs: [] })
+          arm: String(p.arm ?? ''), logs: [], http: [] })
         break
       }
       case 'loop.iteration': {
@@ -191,7 +202,7 @@ export function buildOverlay(tree: FlowTree, events: CocoEvent[], terminal: bool
         // one exec per pass over the loop (per enclosing iteration); items collect inside it
         const key = `${path}|${JSON.stringify(r.iters)}`
         let ex = c.execs.find(e => e.key === key)
-        if (!ex) c.execs.push(ex = { key, path, iters: r.iters, status: 'succeeded', items: [], logs: [] })
+        if (!ex) c.execs.push(ex = { key, path, iters: r.iters, status: 'succeeded', items: [], logs: [], http: [] })
         ex.items!.push(p.value)
         break
       }

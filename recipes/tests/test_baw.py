@@ -42,10 +42,15 @@ class FakeBaw:
     def handle(self, method, path, query, form, body, headers):
         self.requests.append((method, path, {**query, **form}, body or {}, headers))
         q = {**query, **form}
+        if headers.get("Authorization") == "Bearer iam-token":
+            return 401, {"error_number": "CWTBG0577E", "error_message": "Unauthorized"}
         if path == "/bpm/system/login":
             assert body["refresh_groups"] is False and body["requested_lifetime"] == 7200  # Swagger names
             self.tokens += 1
             return 200, {"csrf_token": f"tok{self.tokens}", "expiration": 7200}
+        if method in ("POST", "PUT") and path.startswith("/rest/") and headers.get("Origin") != BASE \
+                and "form-urlencoded" in (headers.get("Content-Type") or ""):
+            return 403, "This request was blocked during CSRF Filtering!"
         if headers.get("BPMCSRFToken") != f"tok{self.tokens}" or self.expire_once:
             self.expire_once = False
             return 403, {"status": "error", "Data": {"errorNumber": "CWTBG0651E",
@@ -187,7 +192,8 @@ def test_start_read_get_and_assign(fake):
     start = next(r for r in fake.requests if r[2].get("action") == "start")
     assert start[1] == "/rest/bpm/wle/v1/service/HR@Create%20Requisition"
     assert json.loads(start[2]["params"]) == {"name": "Ada", "count": 2}
-    assert start[4]["Content-Type"] == "application/x-www-form-urlencoded"
+    assert "Content-Type" not in start[4]  # parameters in the query string, no form body
+    assert start[4]["Origin"] == BASE and start[4]["Referer"] == BASE + "/"
     assert base64.b64decode(start[4]["Authorization"].split()[1]).decode() == "deadmin:pw"
     assert start[4]["BPMCSRFToken"] == "tok1" and fake.tokens == 4  # one login per step call
     get = next(r for r in fake.requests if r[2].get("action") == "getData")
@@ -217,7 +223,9 @@ def test_assign_needs_exactly_one_target(fake):
 
 def test_errors_are_clear(fake):
     res = run({})
-    assert "no `baw` settings" in res.error["message"]
+    assert "this run has no environment" in res.error["message"]
+    res = run({"other": {"x": 1}})
+    assert "no `baw` settings (its keys: other)" in res.error["message"]
     res = run({"baw": {"base_url": BASE}})
     assert "no credentials" in res.error["message"]
     res = run(env(), flow=FLOW.replace("HR@Create Requisition", "HR@Nope"))
@@ -329,3 +337,43 @@ def test_standard_api_errors_and_fail(fake):
     res = coco.compile(flow2, "f.coco", name="f").run("f", {}, env=env())
     assert res.ok, res.error
     assert fake.failed == [{"code": "StockError", "data": '{"errorString": "none left"}'}]
+
+
+def test_zen_api_key_and_clear_401(fake):
+    res = run({"baw": {"base_url": BASE + "/", "username": "deadmin", "api_key": "k3y"}})
+    assert res.ok, res.error
+    auth = fake.requests[0][4]["Authorization"]
+    assert auth.startswith("ZenApiKey ") and base64.b64decode(auth.split()[1]).decode() == "deadmin:k3y"
+    res = run({"baw": {"base_url": BASE, "token": "iam-token"}})
+    assert res.status == "failed"
+    msg = res.error["message"]
+    assert "401" in msg and "did not accept the bearer `token`" in msg and "`username` + `api_key`" in msg
+    res = run({"baw": {"base_url": BASE, "api_key": "k3y"}})
+    assert "`api_key` needs `username` too" in res.error["message"]
+    res = run({"baw": {"base_url": BASE, "token": "Bearer abc"}})
+    assert "the token alone" in res.error["message"]
+
+
+def test_csrf_filter_block_is_explained(fake):
+    res = run(env(referer=False, form_body=True))
+    assert res.status == "failed"
+    msg = res.error["message"]
+    assert "403: BAW's CSRF filter blocked the request" in msg and "BPMCSRFToken yes, Origin none" in msg
+    res = run(env(form_body=True))  # a form body is fine with a same-origin Origin header
+    assert res.ok, res.error
+
+
+def test_requests_and_responses_are_recorded_without_secrets(fake):
+    res = run({"baw": {"base_url": BASE, "username": "deadmin", "api_key": "sup3r-secret-key"}})
+    assert res.ok, res.error
+    http = [e for e in res.events if e.type == "http"]
+    login = next(e.payload for e in http if e.payload["url"].endswith("/bpm/system/login"))
+    assert login["status"] == 200 and '"csrf_token": "***"' in login["response_body"]["text"]
+    start = next(e for e in http if "action=start" in e.payload["url"])
+    assert start.path == "onboard/baw.start_service" and start.step == "baw.start_service"
+    assert start.payload["request_headers"]["Authorization"] == "ZenApiKey ***"
+    assert start.payload["request_headers"]["BPMCSRFToken"] == "***"
+    assert '"serviceStatus": "end"' in start.payload["response_body"]["text"]
+    stored = json.dumps([e.payload for e in http])
+    assert "sup3r-secret-key" not in stored and "tok1" not in stored
+    assert base64.b64encode(b"deadmin:sup3r-secret-key").decode() not in stored

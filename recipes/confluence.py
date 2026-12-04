@@ -39,8 +39,11 @@ class ConfluenceError(Exception):
 def _settings(key: str) -> dict:
     cfg = env.get(key)
     if not cfg:
-        raise ConfluenceError(f"the run environment has no `{key}` settings: add base_url and token "
-                              f"(and email for Cloud) to an environment and run with it")
+        if not len(env):
+            raise ConfluenceError(f"this run has no environment, so there are no `{key}` settings: choose the "
+                                  f"environment that holds them when you start the run (or make it the default)")
+        raise ConfluenceError(f"the run environment has no `{key}` settings (its keys: "
+                              f"{', '.join(sorted(env)) or 'none'}): add base_url and token (and email for Cloud)")
     cfg = dict(cfg.to_dict() if hasattr(cfg, "to_dict") else cfg)
     if not cfg.get("base_url"):
         raise ConfluenceError(f"`{key}.base_url` is missing")

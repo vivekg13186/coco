@@ -6,7 +6,7 @@ import { TERMINAL } from '~/types/api'
 const EVENT_TYPES = [
   'flow.started', 'flow.completed', 'flow.failed', 'flow.cancelled',
   'step.started', 'step.completed', 'step.failed', 'subflow.started', 'subflow.completed',
-  'branch.taken', 'loop.iteration', 'log', 'log.table', 'log.value', 'log.object',
+  'branch.taken', 'loop.iteration', 'log', 'log.table', 'log.value', 'log.object', 'http',
 ]
 
 /**

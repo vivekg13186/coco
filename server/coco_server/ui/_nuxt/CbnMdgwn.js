@@ -1,0 +1,1 @@
+import t from"./DIEDJUu1.js";import"./SaMaqkXJ.js";import"./dpDsdSU7.js";import"./D6Ry_YgY.js";import"./DHHPGR12.js";import"./C0icGtSX.js";import"./ZhWAdK_X.js";var a={name:"Chips",extends:t,mounted:function(){console.warn("Deprecated since v4. Use InputChips component instead.")}};export{a as default};

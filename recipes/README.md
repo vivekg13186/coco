@@ -22,7 +22,7 @@ In the UI, the **Recipes** view lists every recipe with its steps, their inputs 
 | Recipe | Steps | Settings (in the run environment) |
 | --- | --- | --- |
 | [`pdf`](pdf.py) | `merge`, `split`, `extract_pages`, `remove_pages`, `organize`, `rotate`, `compress`, `ocr`, `images_to_pdf`, `pdf_to_images`, `office_to_pdf`, `extract_text`, `add_watermark`, `add_page_numbers`, `protect`, `unlock`, `info` | optional `pdf.base_dir` for relative paths |
-| [`baw`](baw.py) | `start_service`, `get_service_data`, `get_task`, `assign_task`, `get_process`, `send_message`, `list_process_apps`, `list_toolkits`, and on the Workflow (standard) REST API `start_process`, `list_processes`, `get_process_instance`, `delete_process`, `list_user_tasks`, `get_user_task`, `claim_user_task`, `complete_user_task`, `fail_user_task` (IBM Business Automation Workflow / IBM BPM) | `baw`: `base_url`, `username` + `password` (or `token` / `authorization`), optional `csrf`, `timeout`, `verify_ssl` |
+| [`baw`](baw.py) | `start_service`, `get_service_data`, `get_task`, `assign_task`, `get_process`, `send_message`, `list_process_apps`, `list_toolkits`, and on the Workflow (standard) REST API `start_process`, `list_processes`, `get_process_instance`, `delete_process`, `list_user_tasks`, `get_user_task`, `claim_user_task`, `complete_user_task`, `fail_user_task` (IBM Business Automation Workflow / IBM BPM) | `baw`: `base_url`, `username` + `password` (traditional BAW) or `username` + `api_key` (Cloud Pak) or `token` / `authorization`, optional `csrf`, `timeout`, `verify_ssl` |
 | [`confluence`](confluence.py) | `update_page(title, space, html, create_if_missing=False, message="", parent_id="", settings="confluence")` → `id`, `version`, `url`, `created` | `confluence`: `base_url`, `email` + `token` (Cloud) or `token` / `username` + `password` (Server, Data Center) |
 
 ### pdf
@@ -87,6 +87,22 @@ def request_position(name: str, approver: str) -> dict:
 ```json
 { "baw": { "base_url": "https://baw.example.com:9443", "username": "deadmin", "password": "..." } }
 ```
+
+On Cloud Pak for Business Automation, basic auth and IAM tokens are refused (401). Use a Platform UI (Zen) API
+key, which the recipe sends as `Authorization: ZenApiKey base64(username:api_key)`:
+
+```json
+{ "baw": { "base_url": "https://cpd-<namespace>.apps.<cluster>/bas", "username": "you", "api_key": "..." } }
+```
+
+or a Zen access token as `token` (sent as `Bearer`), or any full header value as `authorization`.
+
+Requests send `Origin` / `Referer` headers for the `base_url` host and put parameters in the query string, which
+BAW's CSRF filter expects ("This request was blocked during CSRF Filtering!" otherwise). Use the host the server
+is really reached on as `base_url`; `referer: false` and `form_body: true` turn these off.
+
+Every HTTP request and response shows in the run's **Network** tab (Coco records all calls steps make with
+`requests`), with Authorization headers reduced to their scheme (`ZenApiKey ***`) and tokens and cookies hidden.
 
 | Step | Does | Returns |
 | --- | --- | --- |

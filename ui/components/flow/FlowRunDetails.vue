@@ -2,6 +2,7 @@
 // What one card did in a run: inputs, outputs, error, logs and timing, one execution at a time.
 import { computed, ref, watch } from 'vue'
 import type { CardExec } from '~/utils/runOverlay'
+import { formatMs, isFailure, outcome, splitUrl } from '~/utils/http'
 
 const props = defineProps<{ execs: CardExec[]; loopNames: Record<string, string> }>()
 const i = ref(0)
@@ -12,6 +13,7 @@ const where = computed(() => {
   if (!e) return ''
   return Object.entries(e.iters).map(([id, n]) => `${props.loopNames[id] ?? 'item'} #${n + 1}`).join(' · ')
 })
+const openHttp = ref<number | null>(null)
 const json = (v: unknown) => JSON.stringify(v, null, 2)
 const hasValue = (v: unknown) => v !== undefined && v !== null && !(typeof v === 'object' && !Object.keys(v as object).length)
 </script>
@@ -41,6 +43,20 @@ const hasValue = (v: unknown) => v !== undefined && v !== null && !(typeof v ===
       <div v-if="hasValue(ex.output)" class="rd-sec">
         <div class="rd-lbl">Outputs</div>
         <pre class="rd-json">{{ json(ex.output) }}</pre>
+      </div>
+      <div v-if="ex.http.length" class="rd-sec">
+        <div class="rd-lbl">HTTP calls ({{ ex.http.length }})</div>
+        <div v-for="h in ex.http" :key="h.seq" class="rd-http">
+          <button type="button" class="rd-http-row" :class="{ bad: isFailure(h), open: openHttp === h.seq }"
+                  @click="openHttp = openHttp === h.seq ? null : h.seq">
+            <i :class="openHttp === h.seq ? 'pi pi-angle-down' : 'pi pi-angle-right'" />
+            <b class="mono">{{ h.method }}</b>
+            <span class="mono st" :class="`o-${outcome(h)}`">{{ h.error ? 'error' : h.status }}</span>
+            <span class="mono path">{{ splitUrl(h.url).path }}</span>
+            <span class="muted">{{ formatMs(h.duration_ms) }}</span>
+          </button>
+          <HttpExchange v-if="openHttp === h.seq" :call="h" compact class="rd-http-detail" />
+        </div>
       </div>
       <div v-if="ex.logs.length" class="rd-sec">
         <div class="rd-lbl">Logs</div>
@@ -94,6 +110,48 @@ const hasValue = (v: unknown) => v !== undefined && v !== null && !(typeof v ===
   padding: 0.4rem 0.5rem;
   border-radius: 2px;
   white-space: pre-wrap;
+}
+.rd-http-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  width: 100%;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  padding: 0.2rem 0.25rem;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 2px;
+}
+.rd-http-row:hover,
+.rd-http-row.open {
+  background: var(--p-content-hover-background);
+}
+.rd-http-row .path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rd-http-row.bad .path {
+  color: var(--p-red-600);
+}
+.st {
+  font-weight: 600;
+}
+.o-ok { color: var(--p-green-600); }
+.o-redirect { color: var(--p-blue-600); }
+.o-client { color: var(--p-amber-600); }
+.o-server, .o-error { color: var(--p-red-600); }
+.rd-http-detail {
+  border: 1px solid var(--p-content-border-color);
+  border-radius: 2px;
+  margin: 0.2rem 0 0.4rem;
+  background: var(--p-content-background);
 }
 .rd-log {
   font-size: 12px;

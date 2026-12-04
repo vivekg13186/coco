@@ -11,6 +11,7 @@ EVENT_TYPES = (
     "subflow.started", "subflow.completed",
     "branch.taken", "loop.iteration",
     "log", "log.table",
+    "http",
 )
 
 

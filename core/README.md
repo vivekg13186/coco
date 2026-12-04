@@ -130,3 +130,14 @@ and `result.error`. Pass `cancel=threading.Event()` and set it to stop at the ne
 | E209–E228 | Flow rules: calls that aren't steps or flows, undefined names, arity (E220), unpacking (E221), disallowed statements and expressions; E214 / E225 are type warnings |
 | E230–E236 | Imports: module not found, import cycles, errors in an imported workflow, failing load, `from workflow import ...` |
 | E235 | JSON `true` / `false` / `null` instead of Python `True` / `False` / `None` |
+
+## HTTP inspector
+
+Every request a step makes with `requests` is recorded as an `http` run event (`coco/httpcapture.py`): method,
+URL, request and response headers and bodies, status, timing, and errors. Secrets are masked before anything is
+stored: Authorization headers keep only their scheme, cookies and token headers are hidden, and query, JSON and
+form fields whose names look secret (password, token, api_key, secret, ...) become `***`. Text bodies are kept up
+to `COCO_HTTP_BODY_LIMIT` characters (default 32000); binary and streamed bodies are described by type and size.
+Set `COCO_HTTP_CAPTURE=0` to turn it off. The UI shows these calls in the run's **Network** tab and on the visual
+builder's action cards.
+

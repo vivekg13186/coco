@@ -1,11 +1,12 @@
 import type { CocoEvent, RunStatus } from '~/types/api'
 
-export type EventCategory = 'flow' | 'step' | 'log' | 'control' | 'error'
+export type EventCategory = 'flow' | 'step' | 'log' | 'http' | 'control' | 'error'
 
 export const CATEGORIES: { label: string; value: EventCategory }[] = [
   { label: 'Flow', value: 'flow' },
   { label: 'Steps', value: 'step' },
   { label: 'Logs', value: 'log' },
+  { label: 'HTTP', value: 'http' },
   { label: 'Branches & loops', value: 'control' },
   { label: 'Errors', value: 'error' },
 ]
@@ -13,6 +14,7 @@ export const CATEGORIES: { label: string; value: EventCategory }[] = [
 export function category(type: string): EventCategory {
   if (type.endsWith('.failed') || type === 'flow.cancelled') return 'error'
   if (type.startsWith('log')) return 'log'
+  if (type === 'http') return 'http'
   if (type.startsWith('step.') || type.startsWith('subflow.')) return 'step'
   if (type === 'branch.taken' || type === 'loop.iteration') return 'control'
   return 'flow'
@@ -25,6 +27,7 @@ export function eventSeverity(type: string): TagSeverity {
   if (type === 'flow.cancelled') return 'warn'
   if (type.endsWith('.completed')) return 'success'
   if (type.startsWith('log')) return 'contrast'
+  if (type === 'http') return 'info'
   if (type.endsWith('.started')) return 'info'
   return 'secondary'
 }
@@ -61,6 +64,7 @@ export function detail(ev: CocoEvent): string {
     case 'subflow.completed': return `${p.flow} · ${p.duration_ms} ms`
     case 'branch.taken': return `${lastSegment(ev.path)} → ${p.arm}`
     case 'loop.iteration': return `${lastSegment(ev.path)} [${p.index}] ${p.value !== undefined ? short(p.value, 40) : ''}`.trim()
+    case 'http': return `${p.method} ${p.url} → ${p.error ? p.error : `${p.status} ${p.reason ?? ''}`.trim()} · ${p.duration_ms} ms`
     case 'log': return `${p.level && p.level !== 'info' ? `[${p.level}] ` : ''}${p.message}`
     case 'log.table': return p.message ?? `table: ${p.row_count} row(s)`
     case 'log.value': return `${p.name} = ${short(p.value)}`
