@@ -51,3 +51,30 @@ def test_recipe_errors(tmp_path, monkeypatch):
 def test_builtin_confluence_recipe_is_found():
     r = coco.find_recipe("confluence")
     assert r is not None and "Confluence" in r.doc
+
+
+def test_recipe_icon_and_colour_are_read_without_running(tmp_path, monkeypatch):
+    (tmp_path / "shiny.py").write_text('from coco import step\n\nICON = "pi pi-star"\nCOLOR = "#abc"\n\n\n'
+                                       '@step\ndef go() -> str:\n    return "x"\n')
+    (tmp_path / "plain.py").write_text('from coco import step\n\nCOLOR = "red; x"\n\n\n@step\ndef go() -> str:\n'
+                                       '    return "x"\n')
+    monkeypatch.setenv("COCO_RECIPES", str(tmp_path))
+    from coco import find_recipe
+    assert find_recipe("shiny").meta == {"icon": "pi pi-star", "color": "#abc"}
+    assert find_recipe("plain").meta == {"icon": "", "color": ""}
+    from coco.visual import flow_to_tree
+    t = flow_to_tree('from coco import flow\nfrom recipes import shiny\n\n\n@flow\ndef f():\n    x = shiny.go()\n')
+    assert t["catalog"]["shiny.go"]["icon"] == "pi pi-star" and t["catalog"]["shiny.go"]["recipe"] == "shiny"
+
+
+def test_calls_on_a_recipe_that_did_not_load_say_why(tmp_path, monkeypatch):
+    (tmp_path / "needs.py").write_text("import not_installed_pkg\nfrom coco import step\n\n\n@step\n"
+                                       "def go() -> str:\n    return 'x'\n")
+    monkeypatch.setenv("COCO_RECIPES", str(tmp_path))
+    src = ("from coco import flow\nfrom recipes import needs\n\n\n@flow\ndef f() -> dict:\n"
+           "    r = needs.go()\n    needs.go()\n    return {'r': r}\n")
+    diags = coco.check(src)
+    assert [d.code for d in diags] == ["E232", "E238", "E238"]
+    assert "line 1: no workflow or Python module named `not_installed_pkg`" in diags[0].message
+    assert diags[1].message == ("`needs.go` is unknown because recipe `needs` could not be imported "
+                                "(see the error on line 2)")

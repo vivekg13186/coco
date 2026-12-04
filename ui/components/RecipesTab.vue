@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useToast } from 'primevue/usetoast'
 import type { Recipe, Signature } from '~/types/api'
+import { recipeLook } from '~/utils/visual'
 
 // Recipes: ready-made steps from the recipe folders. Pick one to read its steps, copy how to call them,
 // open a ready-to-run example workflow, or read its source.
@@ -81,7 +82,7 @@ function tryIt(r: Recipe, s: Signature) {
       <button v-for="r in filtered" :key="r.name" type="button" class="recipe-item" :class="{ active: r.name === selected }"
               @click="select(r.name)">
         <div class="row">
-          <i class="pi pi-box" />
+          <span class="r-icon" :style="{ background: recipeLook(r.name, r.icon, r.color).color }"><i :class="recipeLook(r.name, r.icon, r.color).icon" /></span>
           <b class="grow">{{ r.name }}</b>
           <i v-if="!r.is_valid" v-tooltip.right="'This recipe has errors'" class="pi pi-times-circle err" />
           <span class="muted small">{{ r.steps.length }} step{{ r.steps.length === 1 ? '' : 's' }}</span>
@@ -97,7 +98,7 @@ function tryIt(r: Recipe, s: Signature) {
 
     <section v-if="detail" class="detail">
       <header class="row d-head">
-        <i class="pi pi-box head-icon" />
+        <span class="r-icon big" :style="{ background: recipeLook(detail.name, detail.icon, detail.color).color }"><i :class="recipeLook(detail.name, detail.icon, detail.color).icon" /></span>
         <h2 class="grow">{{ detail.name }}</h2>
         <Tag :value="detail.is_valid ? 'valid' : 'has errors'" :severity="detail.is_valid ? 'success' : 'danger'" />
         <Button :label="showSource ? 'Hide source' : 'View source'" icon="pi pi-code" size="small" text
@@ -148,6 +149,25 @@ function tryIt(r: Recipe, s: Signature) {
 </template>
 
 <style scoped>
+.r-icon {
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 2px;
+  display: inline-grid;
+  place-items: center;
+  color: #fff;
+  flex: 0 0 auto;
+}
+.r-icon i {
+  font-size: 0.7rem;
+}
+.r-icon.big {
+  width: 2rem;
+  height: 2rem;
+}
+.r-icon.big i {
+  font-size: 1rem;
+}
 .recipes {
   height: 100%;
   display: flex;

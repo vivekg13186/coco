@@ -126,9 +126,12 @@ def _analyze(source: str, filename: str, loader: Loader | None, stack: tuple[str
             try:
                 imports[bound] = compile(src, f"{key}.coco", loader, name=wf_name, _stack=stack + (mod.name, key))
             except CocoCompileError as e:
-                n = sum(1 for d in e.diagnostics if d.severity == "error")
+                errs = [d for d in e.diagnostics if d.severity == "error"]
                 what = "recipe" if key.startswith("recipes.") else "workflow"
-                diags.append(Diagnostic(imp.line, 1, f"{what} `{wf_name}` has {n} error(s)", code="E232"))
+                first = f"; line {errs[0].line}: {errs[0].message}" if errs else ""
+                more = f" (and {len(errs) - 1} more)" if len(errs) > 1 else ""
+                diags.append(Diagnostic(imp.line, 1, f"{what} `{wf_name}` has {len(errs)} error(s){first}{more}",
+                                        code="E232"))
     irs: dict[str, FlowIR] = {}
     if mod.tree is not None:
         irs = Checker(mod, imports, diags).run()

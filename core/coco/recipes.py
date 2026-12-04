@@ -13,6 +13,9 @@ match wins, so your own recipes can replace a built-in one):
 1. the folders in `COCO_RECIPES` (separated by `:`, or `;` on Windows)
 2. `~/.coco/recipes`
 3. the `recipes/` folder of the Coco repository (the built-in recipes)
+
+A recipe may set `ICON = "pi pi-file-pdf"` (a PrimeIcons class) and `COLOR = "#e5322d"` at the top level;
+the visual builder shows them on its cards. Both are read from the file without running it.
 """
 from __future__ import annotations
 
@@ -41,6 +44,28 @@ class Recipe:
             return ast.get_docstring(ast.parse(self.source)) or ""
         except SyntaxError:
             return ""
+
+
+    @property
+    def meta(self) -> dict[str, str]:
+        """`ICON` and `COLOR` string constants at the top level of the file, as {"icon", "color"}."""
+        out = {"icon": "", "color": ""}
+        try:
+            tree = ast.parse(self.source)
+        except SyntaxError:
+            return out
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) \
+                    and node.targets[0].id in ("ICON", "COLOR") and isinstance(node.value, ast.Constant) \
+                    and isinstance(node.value.value, str):
+                value = node.value.value.strip()
+                if node.targets[0].id == "COLOR" and not COLOR_RE.match(value):
+                    continue
+                out[node.targets[0].id.lower()] = value
+        return out
+
+
+COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{3}(?:[0-9A-Fa-f]{3})?$")
 
 
 def builtin_dir() -> Path:

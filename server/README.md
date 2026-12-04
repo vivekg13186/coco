@@ -41,6 +41,8 @@ curl -N $B/runs/<run id>/stream          # every event in order, then `event: en
 | GET | `/workflows/{wf}/versions`, `/versions/{n}` | Version history and old sources |
 | GET | `/workflows/{wf}/flows` | Flow signatures of the current version |
 | POST | `/validate` | `{source}` → diagnostics, flows, symbols; stores nothing (editor live check) |
+| POST | `/flows/visual` | `{source, flow?, name?}` → the flow as a tree of cards, the flows in the file, a catalog of callable steps, diagnostics (visual builder) |
+| POST | `/flows/code` | `{source, tree, flow?, name?, add_steps?}` → the source with only that flow rewritten (missing recipe/workflow imports added, new step stubs), plus diagnostics; 422 with `details.block` for a bad card |
 | POST | `/workflows/{wf}/flows/{flow}/runs` | `{input, version?, wait?, env?}`; `wait` blocks up to 30 s; `env` omitted = default environment, `""` = none |
 | GET | `/runs` | Filters: `workflow_id`, `flow`, `status` (comma list), `trigger`, `env`, `schedule_id`, `since`, `until`, `q` |
 | GET | `/runs/{id}` | Run with input, output, error, timings |

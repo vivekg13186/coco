@@ -41,6 +41,8 @@ export interface ImportMembers {
 export interface Recipe {
   name: string
   doc: string
+  icon?: string           // PrimeIcons class from the recipe's ICON constant ('' when not set)
+  color?: string          // #rgb / #rrggbb from COLOR ('' when not set)
   path: string
   usage: string
   steps: (Signature & { doc?: string })[]

@@ -41,7 +41,8 @@ npx vue-tsc --noEmit   # type check
 | `components/WorkflowsTab.vue`, `RunHistoryTab.vue`, `SchedulersTab.vue` | Overview tables |
 | `components/RecipesTab.vue`, `utils/recipes.ts` | Recipes view: recipe list, steps with signatures and docs, copy call, *Try it* (a new workflow calling the step), source |
 | `components/ScheduleEditor.vue`, `utils/schedule.ts` | Schedule editor: cron / interval / once trigger with presets, time zone, live preview of the next runs, input, environment, overlap and missed-run options, recent runs |
-| `components/WorkflowEditor.vue` | Monaco editor, live `/validate`, Flows / Problems / Versions panel, Save, Run |
+| `components/WorkflowEditor.vue` | Code / Visual switch, Monaco editor, live `/validate`, Flows / Problems / Versions panel, Save, Run |
+| `components/FlowBuilder.vue`, `components/flow/*`, `utils/visual.ts`, `types/visual.ts` | Visual flow builder: a flow as cards (action, condition, apply to each, set variable, log, return, Python code, comment), *Add an action* (this workflow, imported workflows, recipes, new Python step), dynamic content picker, drag and drop (SortableJS). Edits are written back through `/flows/code`. Run results on the cards (`utils/runOverlay.ts`: event paths such as `main/for#0[2]/if#1.then/pdf.merge` traced to cards; status, inputs, outputs, logs, timing; loop cards step through iterations), the flow's schedules on the trigger card, recipe icons and colours |
 | `components/RunDialog.vue`, `FlowInputForm.vue` | Flow input as a generated form or JSON |
 | `components/RunViewer.vue` | Events in order with a Log or JSON view, Console (every log, filter by level and text), Steps tree, Input / Output |
 | `components/LogEntry.vue`, `LogArgs.vue`, `ValueTree.vue`, `LogTable.vue` | Console rendering: values like console.log, objects as expandable trees, `log_table` with text filter and sortable columns |

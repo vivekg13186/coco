@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useToast } from 'primevue/usetoast'
-import type { ClassSymbol, Signature } from '~/types/api'
+import type { ClassSymbol, Run, Signature } from '~/types/api'
 
 // Pick a flow, enter its input as a form or as JSON, start the run and open its viewer tab.
 const props = defineProps<{
@@ -10,7 +10,9 @@ const props = defineProps<{
   flows: Signature[]
   classes: ClassSymbol[]
   initialFlow?: string | null
+  stay?: boolean          // do not open the run's tab (the visual builder shows it on its cards)
 }>()
+const emit = defineEmits<{ started: [Run] }>()
 const visible = defineModel<boolean>('visible', { default: false })
 
 const toast = useToast()
@@ -82,7 +84,8 @@ async function run() {
     bump('runs')
     bump('workflows')
     visible.value = false
-    open('run', r.id, `Run · ${props.workflowName}.${r.flow_name} · ${clock(r.queued_at)}`)
+    emit('started', r)
+    if (!props.stay) open('run', r.id, `Run · ${props.workflowName}.${r.flow_name} · ${clock(r.queued_at)}`)
   } catch (e: any) {
     toast.add({ severity: 'error', summary: 'Run not started', detail: e.message, life: 6000 })
   } finally {

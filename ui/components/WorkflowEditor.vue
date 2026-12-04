@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useToast } from 'primevue/usetoast'
 import type { EditorTab } from '~/composables/useTabs'
 import type { Diagnostic, Symbols, Version, Workflow } from '~/types/api'
@@ -42,6 +42,22 @@ const saving = ref(false)
 const checking = ref(false)
 const sideTab = ref('flows')
 const editor = ref<{ revealLine: (l: number, c?: number) => void } | null>(null)
+const builder = ref<{ flush: () => Promise<void>; openFlow: (n: string) => void; showRun: (id: string | null) => void } | null>(null)
+const VIEW_KEY = 'coco.editor.view'
+const view = ref<'code' | 'visual'>(readView())
+const viewOptions = [
+  { label: 'Code', value: 'code', icon: 'pi pi-code' },
+  { label: 'Visual', value: 'visual', icon: 'pi pi-sitemap' },
+]
+function readView(): 'code' | 'visual' {
+  try { return localStorage.getItem(VIEW_KEY) === 'visual' ? 'visual' : 'code' } catch { return 'code' }
+}
+async function setView(v: 'code' | 'visual' | null) {
+  if (!v || v === view.value) return
+  if (view.value === 'visual') await builder.value?.flush()
+  view.value = v
+  try { localStorage.setItem(VIEW_KEY, v) } catch { /* ignore */ }
+}
 const runVisible = ref(false)
 const runFlow = ref<string | null>(null)
 
@@ -118,6 +134,7 @@ async function validate() {
 
 async function save() {
   if (saving.value) return
+  if (view.value === 'visual') await builder.value?.flush()
   if (!dirty.value && !isNew.value) return
   if (nameError.value) {
     toast.add({ severity: 'warn', summary: 'Check the name', detail: nameError.value, life: 4000 })
@@ -178,7 +195,15 @@ function fixJsonLiterals(only?: Diagnostic) {
   source.value = lines.join('\n')
 }
 
-function jump(d: { line: number; col?: number }) {
+async function jump(d: { line: number; col?: number; name?: string }, isFlow = false) {
+  if (view.value === 'visual') {
+    if (isFlow && d.name) {
+      builder.value?.openFlow(d.name)
+      return
+    }
+    await setView('code')
+    await nextTick()
+  }
   editor.value?.revealLine(d.line, d.col ?? 1)
 }
 
@@ -211,6 +236,11 @@ function startRun(flow?: string) {
       <Tag v-else-if="errors.length" :value="`${errors.length} error${errors.length > 1 ? 's' : ''}`" severity="danger"
            icon="pi pi-times-circle" class="clickable" @click="sideTab = 'problems'" />
       <Tag v-else value="valid" severity="success" icon="pi pi-check" />
+      <SelectButton :model-value="view" :options="viewOptions" option-label="label" option-value="value"
+                    :allow-empty="false" size="small" class="view-switch" aria-label="Editor view"
+                    @update:model-value="setView">
+        <template #option="{ option }"><i :class="option.icon" /><span>{{ option.label }}</span></template>
+      </SelectButton>
       <InputText v-model="description" placeholder="Description" size="small" class="grow desc" />
       <Button label="Save" icon="pi pi-save" size="small" :disabled="!dirty && !isNew" :loading="saving"
               v-tooltip.bottom="'Ctrl/Cmd+S'" @click="save" />
@@ -222,7 +252,11 @@ function startRun(flow?: string) {
     <Splitter class="wf-body" layout="vertical" :gutter-size="4">
       <SplitterPanel :size="70" :min-size="25" class="editor-panel">
         <div v-if="loading" class="center"><ProgressSpinner style="width: 2rem; height: 2rem" /></div>
-        <CocoEditor v-else ref="editor" v-model="source" :diagnostics="diagnostics" :symbols="symbols" @save="save" />
+        <CocoEditor v-else-if="view === 'code'" ref="editor" v-model="source" :diagnostics="diagnostics" :symbols="symbols"
+                    @save="save" />
+        <FlowBuilder v-else ref="builder" v-model:source="source" :name="nameError ? null : name.trim()" @save="save"
+                     :workflow-id="wf?.id ?? null" :can-run="canRun" :dirty="dirty"
+                     @show-code="setView('code')" @run="startRun" />
       </SplitterPanel>
       <SplitterPanel :size="30" :min-size="8" class="bottom-panel">
         <Tabs v-model:value="sideTab" class="side-tabs">
@@ -242,7 +276,7 @@ function startRun(flow?: string) {
               <section class="col">
                 <div class="section">Flows</div>
                 <div v-if="!flows.length" class="muted pad small">No flows yet. Add a function with <code>@flow</code>.</div>
-                <div v-for="f in flows" :key="f.name" class="item" @click="jump(f)">
+                <div v-for="f in flows" :key="f.name" class="item" @click="jump(f, true)">
                   <div class="row">
                     <span class="item-name grow">{{ f.name }}</span>
                     <Button v-if="wf" v-tooltip.left="`Schedule ${f.name}`" icon="pi pi-calendar-plus" text rounded size="small"
@@ -304,7 +338,7 @@ function startRun(flow?: string) {
 
     <RunDialog v-if="wf" v-model:visible="runVisible" :workflow-id="wf.id" :workflow-name="wf.name"
                :flows="current?.flows ?? []" :classes="current?.symbols?.classes ?? symbols?.classes ?? []"
-               :initial-flow="runFlow" />
+               :initial-flow="runFlow" :stay="view === 'visual'" @started="r => builder?.showRun(r.id)" />
   </div>
 </template>
 
@@ -328,6 +362,11 @@ function startRun(flow?: string) {
   flex: 1 1 12rem;
   min-width: 10rem;
   max-width: 28rem;
+}
+.view-switch :deep(.p-togglebutton) {
+  padding: 0.25rem 0.6rem;
+  font-size: 12.5px;
+  gap: 0.35rem;
 }
 .clickable {
   cursor: pointer;

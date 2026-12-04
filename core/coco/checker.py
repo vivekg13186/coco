@@ -162,6 +162,32 @@ class Checker:
         self.filename = mod.filename
         self.cur: FlowDef | None = None
         self.loop_depth = 0
+        self.failed_imports = self._failed_imports()
+
+    def _failed_imports(self) -> dict[str, tuple[str, int]]:
+        """Recipes and workflows that were imported but did not load: alias -> (what, import line)."""
+        out: dict[str, tuple[str, int]] = {}
+        for imp in self.mod.imports:
+            if imp.is_from and imp.module == "recipes":
+                for bound, src in zip(imp.names, imp.sources or imp.names):
+                    if bound not in self.imports:
+                        out[bound] = (f"recipe `{src}`", imp.line)
+            elif not imp.is_from and imp.module.startswith("recipes.") and imp.alias:
+                if imp.alias not in self.imports:
+                    out[imp.alias] = (f"recipe `{imp.module.split('.', 1)[1]}`", imp.line)
+            elif not imp.is_from and imp.bound not in self.imports and "." not in imp.module \
+                    and not find_python_module(imp.module):
+                out[imp.bound] = (f"workflow `{imp.module}`", imp.line)
+        return out
+
+    def _unloaded(self, func: ast.expr) -> str | None:
+        """A message when `func` is `alias.member` of an import that did not load."""
+        if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) \
+                and func.value.id in self.failed_imports and func.value.id not in self.scope:
+            what, line = self.failed_imports[func.value.id]
+            return (f"`{self._callee_name(func)}` is unknown because {what} could not be imported "
+                    f"(see the error on line {line})")
+        return None
 
     # -- helpers
     def err(self, line: int, col: int, msg: str, code: str = "E200", severity: str = "error",
@@ -464,7 +490,8 @@ class Checker:
                 if self._is_method_call(f):
                     self.expr(st.value)
                     return ExprIR(self.compile_expr(st.value), line)
-                self.err(line, self.col(st), self._not_callable_msg(f), "E209")
+                self.err(line, self.col(st), self._unloaded(f) or self._not_callable_msg(f),
+                         "E238" if self._unloaded(f) else "E209")
                 return None
             self.err(line, self.col(st), "this expression does nothing; flows can only call steps and flows", "E210")
             return None
@@ -810,6 +837,8 @@ class Checker:
                                                f"statement, e.g. `x = {callee.label}(...)`", "E226")
             elif isinstance(f, ast.Name) and (f.id in self.helpers or f.id in self.classes):
                 self.err(line, self.col(node), self._not_callable_msg(f), "E227")
+            elif (msg := self._unloaded(f)) is not None:
+                self.err(line, self.col(node), msg, "E238")
             else:
                 self.err(line, self.col(node), f"`{self._callee_name(f)}` cannot be called in a flow "
                                                f"expression; allowed: {', '.join(sorted(BUILTINS))}", "E227")

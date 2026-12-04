@@ -2,6 +2,7 @@ import type {
   Schedule, ScheduleBody, SchedulePreview, Recipe,
   CocoEvent, Environment, EventPage, Health, Note, Page, Run, ValidateResult, Version, Workflow,
 } from '~/types/api'
+import type { CodeResult, FlowTree, NewStep, VisualResult } from '~/types/visual'
 
 export const API_BASE = '/api/v1'
 
@@ -98,6 +99,12 @@ export const api = {
   createNote: (body: { title?: string; body?: string } = {}) => request<Note>('POST', '/notes', body),
   updateNote: (id: string, body: { title?: string; body?: string }) => request<Note>('PUT', `/notes/${id}`, body),
   deleteNote: (id: string) => request<void>('DELETE', `/notes/${id}`),
+
+  flowVisual: (source: string, flow?: string | null, name?: string | null) =>
+    request<VisualResult>('POST', '/flows/visual', { source, flow: flow ?? null, name: name ?? null }),
+  flowCode: (source: string, tree: FlowTree, opts: { flow?: string | null; name?: string | null; add_steps?: NewStep[] } = {}) =>
+    request<CodeResult>('POST', '/flows/code', { source, tree, flow: opts.flow ?? null, name: opts.name ?? null,
+      add_steps: opts.add_steps ?? [] }),
 
   listRecipes: () => request<{ items: Recipe[]; folders: string[] }>('GET', '/recipes'),
   getRecipe: (name: string) => request<Recipe>('GET', `/recipes/${encodeURIComponent(name)}`),

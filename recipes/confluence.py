@@ -26,6 +26,9 @@ import requests
 
 from coco import step, log, env
 
+ICON = "pi pi-book"
+COLOR = "#1868db"
+
 API_HEADERS = {"Accept": "application/json", "Content-Type": "application/json"}
 
 

@@ -13,7 +13,8 @@ is easy to back up or move to another machine.
 * **Workflows in plain Python** with a web-based code editor: syntax highlighting, autocompletion, live error
   checking and one-click fixes.
 * **Python inside steps**: use the standard library or any package you install.
-* **Recipes**: ready-made steps you import into any workflow, starting with updating a Confluence page.
+* **Recipes**: ready-made steps you import into any workflow: PDF tools (merge, split, compress, OCR, convert,
+  watermark, protect, ...) and updating a Confluence page.
 * **Run history**: every run is recorded event by event, so you can inspect it at any time: inputs,
   outputs, each step, timings and errors.
 * **Console-style logging**: log any values like `console.log`, see objects as expandable trees and tables
@@ -335,6 +336,19 @@ def publish(title: str, space: str, html: str) -> dict:
     page = confluence.update_page(title, space, html, message="Updated by coco")
     return page
 ```
+
+The `pdf` recipe has the everyday PDF tools, running on your own machine:
+
+```python
+from recipes import pdf
+
+merged = pdf.merge(files, output="~/Reports/monthly.pdf")
+small = pdf.compress(merged["path"])
+```
+
+Steps: `merge`, `split`, `extract_pages`, `remove_pages`, `organize`, `rotate`, `compress`, `ocr`,
+`images_to_pdf`, `pdf_to_images`, `office_to_pdf`, `extract_text`, `add_watermark`, `add_page_numbers`,
+`protect`, `unlock` and `info`. OCR needs `ocrmypdf` and Tesseract, Office conversion needs LibreOffice.
 
 `confluence.update_page` finds the page by title in a space (by its key) and replaces its content with the
 HTML (Confluence storage format). It reads the connection from the run environment:

@@ -16,6 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import coco
+from coco import visual
 
 from . import cron, schedules, store
 from .db import Database
@@ -42,6 +43,20 @@ class WorkflowUpdate(BaseModel):
 class ValidateIn(BaseModel):
     source: str
     name: str | None = None
+
+
+class FlowVisualIn(BaseModel):
+    source: str
+    flow: str | None = None
+    name: str | None = None
+
+
+class FlowCodeIn(BaseModel):
+    source: str
+    tree: dict[str, Any]
+    flow: str | None = None          # the flow the tree replaces (default: the tree's name); new name = new flow
+    name: str | None = None
+    add_steps: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class RunCreate(BaseModel):
@@ -294,6 +309,25 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
     def validate(body: ValidateIn):
         return store.analyze(db, body.source, body.name)
 
+    # -- visual builder: flow code <-> card tree
+    @api.post("/flows/visual")
+    def flow_visual(body: FlowVisualIn):
+        name = body.name or "workflow"
+        out = visual.flow_to_tree(body.source, body.flow, loader=store.make_loader(db, exclude=name), name=name)
+        if out.get("error") == "flow_not_found":
+            raise ApiError(404, "flow_not_found", f"no flow named `{body.flow}` in this workflow")
+        return out
+
+    @api.post("/flows/code")
+    def flow_code(body: FlowCodeIn):
+        name = body.name or "workflow"
+        try:
+            src = visual.tree_to_code(body.source, body.tree, loader=store.make_loader(db, exclude=name), name=name,
+                                      add_steps=body.add_steps, original=body.flow)
+        except visual.VisualError as e:
+            raise ApiError(422, e.code, e.message, {"block": e.block} if e.block else None)
+        return {"source": src, **store.analyze(db, src, body.name)}
+
     # -- runs
     @api.post("/workflows/{wf}/flows/{flow}/runs", status_code=201)
     async def start_run(wf: str, flow: str, body: RunCreate):
@@ -321,7 +355,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
         src = r.source
         sym = coco.symbols(src, f"recipes.{r.name}.coco", name=r.name)
         diags = coco.check(src, f"recipes.{r.name}.coco", name=r.name)
-        out = {"name": r.name, "doc": r.doc, "path": str(r.path), "usage": f"from recipes import {r.name}",
+        out = {"name": r.name, "doc": r.doc, "path": str(r.path), "usage": f"from recipes import {r.name}", **r.meta,
                "steps": sym["steps"], "flows": sym["flows"], "classes": sym["classes"],
                "is_valid": not any(d.severity == "error" for d in diags), "diagnostics": [d.to_dict() for d in diags]}
         if with_source:

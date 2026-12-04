@@ -51,6 +51,10 @@ lenient like Python hints: unknown types are `Any`, and type mismatches in flows
 workflow (`confluence.update_page(...)`). `coco.list_recipes()` and `coco.find_recipe(name)` find them.
 See `recipes/README.md`.
 
+`coco.visual.flow_to_tree(source, flow)` turns one flow into the visual builder's card tree, and
+`coco.visual.tree_to_code(source, tree)` writes a tree back, replacing only that flow function (statements the
+builder has no card for are kept as *Python code* cards, comments are kept as *comment* cards).
+
 ## Logging
 
 Logging works like the JavaScript console, from steps and flows. Every call becomes an event in the run

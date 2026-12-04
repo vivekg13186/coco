@@ -21,7 +21,100 @@ In the UI, the **Recipes** view lists every recipe with its steps, their inputs 
 
 | Recipe | Steps | Settings (in the run environment) |
 | --- | --- | --- |
+| [`pdf`](pdf.py) | `merge`, `split`, `extract_pages`, `remove_pages`, `organize`, `rotate`, `compress`, `ocr`, `images_to_pdf`, `pdf_to_images`, `office_to_pdf`, `extract_text`, `add_watermark`, `add_page_numbers`, `protect`, `unlock`, `info` | optional `pdf.base_dir` for relative paths |
+| [`baw`](baw.py) | `start_service`, `get_service_data`, `get_task`, `assign_task`, `get_process`, `send_message`, `list_process_apps`, `list_toolkits`, and on the Workflow (standard) REST API `start_process`, `list_processes`, `get_process_instance`, `delete_process`, `list_user_tasks`, `get_user_task`, `claim_user_task`, `complete_user_task`, `fail_user_task` (IBM Business Automation Workflow / IBM BPM) | `baw`: `base_url`, `username` + `password` (or `token` / `authorization`), optional `csrf`, `timeout`, `verify_ssl` |
 | [`confluence`](confluence.py) | `update_page(title, space, html, create_if_missing=False, message="", parent_id="", settings="confluence")` → `id`, `version`, `url`, `created` | `confluence`: `base_url`, `email` + `token` (Cloud) or `token` / `username` + `password` (Server, Data Center) |
+
+### pdf
+
+The everyday PDF tools, running on your own machine (nothing is uploaded). Every step takes file paths
+and writes a new file next to the input (`report.pdf` → `report_compressed.pdf`) unless you pass
+`output` / `output_dir`, and returns its `path`, `pages` and `size`. Page lists are 1-based like a print
+dialog: `"1-3,5,9-"`, `"-2"` (first two), `"last"`.
+
+```python
+from coco import flow
+from recipes import pdf
+
+
+@flow
+def monthly_report(files: list[str]) -> dict:
+    merged = pdf.merge(files, output="~/Reports/monthly.pdf")
+    numbered = pdf.add_page_numbers(merged["path"], template="Page {page} of {total}")
+    stamped = pdf.add_watermark(numbered["path"], "CONFIDENTIAL")
+    small = pdf.compress(stamped["path"], image_quality=60)
+    return small
+```
+
+| Step | Does |
+| --- | --- |
+| `merge(files)` | Combine PDFs in order |
+| `split(file, ranges="")` | One file per page, or per range (`"1-3,4-"`) |
+| `extract_pages(file, pages)` / `remove_pages(file, pages)` | Keep / drop pages |
+| `organize(file, order)` | New page order, e.g. `"3,1,2,4-"` |
+| `rotate(file, degrees=90, pages="")` | Rotate clockwise (multiples of 90) |
+| `compress(file, image_quality=70, max_image_size=2000)` | Recompress and shrink images, compress content; returns `before`, `after`, `saved_percent` |
+| `ocr(file, language="eng")` | Add a searchable text layer to scans (needs `ocrmypdf` + Tesseract: `pip install ocrmypdf`, `brew install tesseract tesseract-lang`) |
+| `images_to_pdf(images, page_size="fit")` | JPG/PNG to PDF; `fit`, `a4`, `letter`, `a3` |
+| `pdf_to_images(file, dpi=150, format="png")` | Pages to PNG or JPG files |
+| `office_to_pdf(file)` | Word, Excel, PowerPoint, OpenDocument to PDF (needs LibreOffice: `brew install --cask libreoffice`) |
+| `extract_text(file)` | All text and the text per page |
+| `add_watermark(file, text)` | See-through diagonal text such as DRAFT |
+| `add_page_numbers(file, template="{page} / {total}")` | Page numbers; position, start, skip a cover |
+| `protect(file, password)` / `unlock(file, password)` | Add / remove AES-256 password protection |
+| `info(file)` | Pages, size, encrypted, title, author, has text, page size |
+
+Passwords given as inputs are stored in run history like any input. Put the password in an environment
+instead and pass its key with `env:`, e.g. `pdf.protect(file, "env:pdf_password")`.
+
+### baw
+
+IBM Business Automation Workflow and IBM BPM, through two of their REST APIs: the BPD REST API
+(`/rest/bpm/wle/v1`) and the Workflow (standard) REST API (`/bpm`, IBM BPM 8.5.7 and later). On premises or in
+Cloud Pak for Business Automation. A CSRF token is fetched from `/bpm/system/login` and renewed once if it expires.
+
+```python
+from coco import flow
+from recipes import baw
+
+@flow
+def request_position(name: str, approver: str) -> dict:
+    run = baw.start_service("HR@Create Requisition", {"name": name})
+    values = baw.get_service_data(run["key"], "requisition")
+    return {"status": run["status"], "requisition": values["requisition"]}
+```
+
+```json
+{ "baw": { "base_url": "https://baw.example.com:9443", "username": "deadmin", "password": "..." } }
+```
+
+| Step | Does | Returns |
+| --- | --- | --- |
+| `start_service(service, params=None, snapshot_id="", create_task=False)` | Start a service (`ACRONYM@Service name` or model ID) with input variables; runs until its end, a coach or an error (`POST /service/{id}?action=start`) | `status`, `key`, `step`, `data` |
+| `get_service_data(instance_id, fields="")` | Variables of a running service (`key` such as `@2`) or a task (`GET /service/{id}?action=getData`); `fields` is a comma-separated list | the variables, by name |
+| `get_task(task_id)` | A task's details (`GET /task/{id}`) | `task_id`, `name`, `state`, `status`, `assigned_to`, `assigned_to_type`, `owner`, `process_id`, `task` |
+| `assign_task(task_id, to_user="", to_group="", to_team="", to_me=False, back=False)` | Assign a task; set exactly one target (`PUT /task/{id}?action=assign`) | `task_id`, `state`, `assigned_to`, `assigned_to_type`, `task` |
+| `get_process(instance_id, task_limit=0)` | A process instance (`GET /process/{id}`) | `process_id`, `name`, `state`, `execution_state`, `app_acronym`, `snapshot`, `variables`, `tasks`, `process` |
+| `send_message(process_app, event="", uca="", snapshot="", params=None, message="")` | Send an event message to an undercover agent (`POST /process?action=sendMessage`); the `<eventmsg>` XML is built from `params` (a dict value becomes a business object), or pass your own as `message` | `sent`, `message` (the XML sent) |
+| `list_process_apps()` / `list_toolkits()` | Installed process apps / toolkits the user may read (`GET /processApps`, `GET /toolkit`) | `apps` / `toolkits`: `acronym`, `name`, `id`, `default_version`, `snapshots` |
+
+**Workflow (standard) REST API** — processes by model and container (process app acronym), data as plain
+dicts (the recipe turns them into the API's `[{"name", "data"}]` lists, and merges the `input`, `internal` and
+`output` lists it gets back into one `variables` dict). Shapes follow the API's Swagger (`GET /bpm/docs`):
+
+| Step | Does | Returns |
+| --- | --- | --- |
+| `start_process(model, container, inputs=None, version="", branch="", with_data=True)` | Start a process (`POST /bpm/processes`) | `process_id`, `name`, `state`, `version`, `variables`, `process` |
+| `list_processes(model="", containers="", states="", search="", sort="", size=0, offset=0)` | Process instances (`GET /bpm/processes`, administrators only); states `running`, `finished`, `terminated`, `suspended`, `stopped`, `did_not_start`; unknown filters give an empty list | `processes`, `count`, `next` |
+| `get_process_instance(process_id, with_data=True, with_actions=False)` | A process instance (`GET /bpm/processes/{id}`) | `process_id`, `name`, `state`, `model`, `container`, `version`, `creation_time`, `due_date`, `variables`, `actions`, `process` |
+| `delete_process(process_id)` | Delete a process instance (`DELETE /bpm/processes/{id}`); cannot be undone | `deleted`, `process_id` |
+| `list_user_tasks(states="ready", model="", process_id="", sort="", size=0, offset=0)` | User tasks (`GET /bpm/user-tasks`); states `ready`, `claimed`, `completed`, `terminated`, `suspended` | `tasks`, `count`, `next` |
+| `get_user_task(task_id, with_data=True, with_actions=True)` | A user task with its data and allowed actions (`GET /bpm/user-tasks/{id}`) | `task_id`, `name`, `state`, `owner`, `process_id`, `process_name`, `due_date`, `variables`, `actions`, `task` |
+| `claim_user_task(task_id)` | Claim it for the calling user (`POST .../claim`) | `task_id`, `state`, `owner`, `variables`, `task` |
+| `complete_user_task(task_id, outputs=None)` | Complete it with output variables (`POST .../complete`) | `task_id`, `state`, `variables`, `task` |
+| `fail_user_task(task_id, code, data=None)` | End it with an error code matching an end error event (`POST .../fail`) | `task_id`, `state`, `task` |
+
+Every step takes `settings="baw"` to use another environment key.
 
 ### confluence.update_page
 
@@ -67,3 +160,9 @@ Recipes are looked up in, first match wins:
 
 Files starting with `_` or `test` are ignored. Tests live in `recipes/tests` and run with
 `pytest recipes`; `tests/test_confluence.py` shows how to test a recipe against a small fake server.
+
+## Icon and colour
+
+A recipe can set `ICON = "pi pi-file-pdf"` (a [PrimeIcons](https://primevue.org/icons) class) and
+`COLOR = "#e5322d"` at the top level. The visual builder and the Recipes view show them; without them a recipe
+gets a box icon in a colour picked from its name.

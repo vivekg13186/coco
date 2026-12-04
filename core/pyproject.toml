@@ -7,7 +7,8 @@ name = "coco-core"
 version = "0.1.0"
 description = "Coco workflow language: parser, checker and runtime"
 requires-python = ">=3.11"
-dependencies = ["pydantic>=2.5", "requests>=2.31"]  # requests: ready for HTTP calls in steps
+# requests: HTTP calls in steps; pypdf, pypdfium2, Pillow, reportlab: the pdf recipe
+dependencies = ["pydantic>=2.5", "requests>=2.31", "pypdf>=5", "pypdfium2>=4", "Pillow>=10", "reportlab>=4", "cryptography>=3.1"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff", "mypy"]
