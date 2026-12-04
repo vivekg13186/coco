@@ -107,7 +107,7 @@ const viewItems = computed(() => [
 <template>
   <div class="shell">
     <header class="topbar row">
-      <span class="logo"><span class="dot" />coco</span>
+      <span class="logo"><AppLogo :size="22" />coco</span>
       <span class="muted small">workflow engine</span>
       <Button label="View" icon="pi pi-th-large" text size="small" severity="secondary" class="view-btn"
               aria-haspopup="true" aria-controls="view-menu" @click="viewMenu?.toggle($event)" />
@@ -157,7 +157,7 @@ const viewItems = computed(() => [
         </template>
         <template #watermark>
           <div class="watermark">
-            <div class="wm-logo"><span class="dot" />coco</div>
+            <div class="wm-logo"><AppLogo :size="40" />coco</div>
             <p class="muted">Everything is closed. Open a view:</p>
             <div class="wm-actions">
               <Button v-for="v in VIEWS" :key="v.id" :label="v.title" :icon="v.icon" size="small" severity="secondary" outlined
@@ -223,13 +223,7 @@ const viewItems = computed(() => [
   letter-spacing: -0.02em;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-}
-.dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--p-primary-color);
+  gap: 8px;
 }
 .view-btn { margin-left: 0.75rem; }
 .small { font-size: 12px; }
@@ -260,10 +254,11 @@ const viewItems = computed(() => [
 }
 .wm-logo {
   font-weight: 800;
-  font-size: 22px;
+  font-size: 28px;
+  letter-spacing: -0.02em;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 .wm-actions {
   display: flex;
