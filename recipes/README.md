@@ -22,6 +22,7 @@ In the UI, the **Recipes** view lists every recipe with its steps, their inputs 
 | Recipe | Steps | Settings (in the run environment) |
 | --- | --- | --- |
 | [`pdf`](pdf.py) | `merge`, `split`, `extract_pages`, `remove_pages`, `organize`, `rotate`, `compress`, `ocr`, `images_to_pdf`, `pdf_to_images`, `office_to_pdf`, `extract_text`, `add_watermark`, `add_page_numbers`, `protect`, `unlock`, `info` | optional `pdf.base_dir` for relative paths |
+| [`files`](files.py) | `read_text`, `read_lines`, `read_json`, `write_text`, `append_text`, `write_lines`, `write_json`, `list_dir`, `make_dir`, `path_info`, `join_path` | optional `files`: `base_dir`, `root` |
 | [`scrape`](scrape.py) | `scrape_page`, `fetch_page`, `extract`, `extract_items`, `next_page`, `find_links` (web scraping with CSS selectors, pagination) | optional `scrape`: `user_agent`, `delay`, `timeout`, `headers`, `respect_robots` |
 | [`baw`](baw.py) | `start_service`, `get_service_data`, `get_task`, `assign_task`, `get_process`, `send_message`, `list_process_apps`, `list_toolkits`, and on the Workflow (standard) REST API `start_process`, `list_processes`, `get_process_instance`, `delete_process`, `list_user_tasks`, `get_user_task`, `claim_user_task`, `complete_user_task`, `fail_user_task` (IBM Business Automation Workflow / IBM BPM) | `baw`: `base_url`, `username` + `password` (traditional BAW) or `username` + `api_key` (Cloud Pak) or `token` / `authorization`, optional `csrf`, `timeout`, `verify_ssl` |
 | [`confluence`](confluence.py) | `update_page(title, space, html, create_if_missing=False, message="", parent_id="", settings="confluence")` → `id`, `version`, `url`, `created` | `confluence`: `base_url`, `email` + `token` (Cloud) or `token` / `username` + `password` (Server, Data Center) |
@@ -67,6 +68,40 @@ def monthly_report(files: list[str]) -> dict:
 
 Passwords given as inputs are stored in run history like any input. Put the password in an environment
 instead and pass its key with `env:`, e.g. `pdf.protect(file, "env:pdf_password")`.
+
+### files
+
+Read and write text, lines and JSON, and list folders. Relative paths start at `files.base_dir` (default: the
+engine's working folder); `files.root` keeps every step inside one folder.
+
+```python
+from coco import flow
+from recipes import files
+
+@flow
+def notes_index(folder: str = "notes") -> dict:
+    found = files.list_dir(folder, "*.md")
+    lines = []
+    for f in found["files"]:
+        text = files.read_text(f["path"])
+        lines = lines + [f["name"] + ": " + str(len(text["text"])) + " characters"]
+    files.write_text(folder + "/INDEX.txt", "\n".join(lines))
+    return {"count": found["count"]}
+```
+
+| Step | Does | Returns |
+| --- | --- | --- |
+| `read_text(path, encoding="utf-8")` | The whole file | `text`, `path`, `size` |
+| `read_lines(path, skip_empty=False)` | The file as lines | `lines`, `count` |
+| `read_json(path)` | A JSON file, parsed | the dict, list or value |
+| `write_text(path, text, overwrite=True, make_dirs=True)` | Write (replace) a file; folders are created | `path`, `size` |
+| `append_text(path, text, newline=True)` | Add to the end (created if missing) | `path`, `size` |
+| `write_lines(path, lines, overwrite=True)` | A list as lines | `path`, `count` |
+| `write_json(path, data, indent=2, overwrite=True)` | Data as JSON | `path`, `size` |
+| `list_dir(path=".", pattern="*", recursive=False, kind="files", include_hidden=False, sort="name")` | Folder entries matching wildcards (`"*.md,*.txt"`); `kind` `files` / `dirs` / `all`; `sort` `name` / `modified` / `size` | `files` (each `name`, `path`, `relative`, `is_dir`, `size`, `modified`, `extension`), `count`, `folder` |
+| `make_dir(path)` | Create a folder and its parents | `path`, `created` |
+| `path_info(path)` | Whether a path exists and what it is | `exists`, `is_file`, `is_dir`, `size`, `modified`, `extension`, `parent`, ... |
+| `join_path(folder, name)` | A folder and a name joined | the path |
 
 ### scrape
 
