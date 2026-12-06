@@ -22,6 +22,7 @@ In the UI, the **Recipes** view lists every recipe with its steps, their inputs 
 | Recipe | Steps | Settings (in the run environment) |
 | --- | --- | --- |
 | [`pdf`](pdf.py) | `merge`, `split`, `extract_pages`, `remove_pages`, `organize`, `rotate`, `compress`, `ocr`, `images_to_pdf`, `pdf_to_images`, `office_to_pdf`, `extract_text`, `add_watermark`, `add_page_numbers`, `protect`, `unlock`, `info` | optional `pdf.base_dir` for relative paths |
+| [`scrape`](scrape.py) | `scrape_page`, `fetch_page`, `extract`, `extract_items`, `next_page`, `find_links` (web scraping with CSS selectors, pagination) | optional `scrape`: `user_agent`, `delay`, `timeout`, `headers`, `respect_robots` |
 | [`baw`](baw.py) | `start_service`, `get_service_data`, `get_task`, `assign_task`, `get_process`, `send_message`, `list_process_apps`, `list_toolkits`, and on the Workflow (standard) REST API `start_process`, `list_processes`, `get_process_instance`, `delete_process`, `list_user_tasks`, `get_user_task`, `claim_user_task`, `complete_user_task`, `fail_user_task` (IBM Business Automation Workflow / IBM BPM) | `baw`: `base_url`, `username` + `password` (traditional BAW) or `username` + `api_key` (Cloud Pak) or `token` / `authorization`, optional `csrf`, `timeout`, `verify_ssl` |
 | [`confluence`](confluence.py) | `update_page(title, space, html, create_if_missing=False, message="", parent_id="", settings="confluence")` → `id`, `version`, `url`, `created` | `confluence`: `base_url`, `email` + `token` (Cloud) or `token` / `username` + `password` (Server, Data Center) |
 
@@ -66,6 +67,48 @@ def monthly_report(files: list[str]) -> dict:
 
 Passwords given as inputs are stored in run history like any input. Put the password in an environment
 instead and pass its key with `env:`, e.g. `pdf.protect(file, "env:pdf_password")`.
+
+### scrape
+
+Fetch pages, read data with CSS selectors, and follow "next" links. Selectors are CSS as in the browser's dev
+tools, plus `@attr` for an attribute (`a.title@href`, `img@src`; links come back absolute), `@html` for inner
+HTML, and a trailing `[]` for every match as a list (`.tag[]`).
+
+Walking through pages (flows have no `while`: loop over a page limit and stop when there is no next page):
+
+```python
+from coco import flow
+from recipes import scrape
+
+@flow
+def books(start: str = "https://books.toscrape.com/", max_pages: int = 5) -> dict:
+    url = start
+    rows = []
+    for page in range(max_pages):
+        if not url:
+            break
+        p = scrape.scrape_page(url, "article.product_pod",
+                               {"title": "h3 a@title", "price": ".price_color", "link": "h3 a@href"})
+        rows = rows + p["items"]
+        url = p["next_url"]
+    return {"books": rows, "count": len(rows)}
+```
+
+To open every detail page, collect links with `find_links` (or a `link` field) and loop over them with
+`scrape_page(link, "", {"description": "#product_description + p"})`.
+
+| Step | Does | Returns |
+| --- | --- | --- |
+| `scrape_page(url, item="", fields=None, next_selector="")` | Fetch and read a page: one dict per `item` match, or `fields` once for the page; plus the next page's URL | `url`, `title`, `items`, `data`, `next_url` |
+| `fetch_page(url)` | Download a page (follows redirects) | `url`, `status`, `title`, `html` |
+| `extract(html, fields, base_url="")` | Fields from page HTML | a dict by field name (None when missing) |
+| `extract_items(html, item, fields, base_url="")` | One dict of fields per repeated element | `items`, `count` |
+| `next_page(html, base_url, selector="")` | The next page's URL: `selector`, else `rel="next"`, else a link reading Next / › / » | `next_url` ("" on the last page), `has_next` |
+| `find_links(html, base_url, selector="a", pattern="", same_site=False)` | Absolute, de-duplicated links, filtered by regex and site | `links`, `count` |
+
+Requests wait `delay` seconds (default 1) between hits to the same host and check robots.txt first
+(`respect_robots`, default true). Every request shows in the run's Network tab. Pages that build their content with
+JavaScript need a browser and are not covered. Only scrape sites whose terms allow it.
 
 ### baw
 
