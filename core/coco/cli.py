@@ -110,6 +110,22 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0 if result.ok else 1
 
 
+def cmd_guide(args: argparse.Namespace) -> int:
+    from . import guide
+    if args.write:
+        for path in guide.write(args.write):
+            print(f"wrote {path}")
+        return 0
+    text = guide.skill(not args.no_recipes) if args.skill else guide.build(not args.no_recipes)
+    if args.output:
+        with open(args.output, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        print(f"wrote {args.output}")
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="coco", description="Coco workflow language")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -128,6 +144,14 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("-e", "--events", choices=["text", "json", "none"], default="text")
     r.add_argument("--env", metavar="FILE", help="JSON file with the run environment (`env` in flows and steps)")
     r.set_defaults(func=cmd_run)
+
+    g = sub.add_parser("guide", help="print the workflow-writing guide for AI assistants (rules + recipe catalog)")
+    g.add_argument("-o", "--output", metavar="FILE", help="write it to FILE instead of printing it")
+    g.add_argument("--skill", action="store_true", help="as a Claude skill (SKILL.md with name and description)")
+    g.add_argument("--no-recipes", action="store_true", help="leave out the recipe catalog")
+    g.add_argument("--write", metavar="REPO", help="write AGENTS.md, .github/copilot-instructions.md, "
+                                                   ".claude/skills/coco-workflows/SKILL.md and CLAUDE.md into REPO")
+    g.set_defaults(func=cmd_guide)
 
     args = ap.parse_args(argv)
     return args.func(args)

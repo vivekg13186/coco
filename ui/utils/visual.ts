@@ -47,7 +47,7 @@ export function blankBlock(kind: Exclude<BlockKind, 'call'>): Block {
   const id = uid()
   switch (kind) {
     case 'if': return { id, kind, branches: [{ test: { expr: '', compare: { left: '', op: '==', right: '' } }, body: [] }], else: null }
-    case 'for': return { id, kind, target: 'item', iter: '', body: [] }
+    case 'for': return { id, kind, target: 'item', iter: '', body: [], parallel: false }
     case 'set': return { id, kind, target: '', value: { expr: '' } }
     case 'log': return { id, kind, func: 'log', args: [{ literal: '' }] }
     case 'return': return { id, kind, mode: 'dict', items: [{ key: 'result', value: { expr: '' } }] }
@@ -197,7 +197,15 @@ export function scopeMap(tree: FlowTree, catalog: Catalog, envKeys: string[] = [
           break
         case 'for': {
           const items = targetNames(b.target).map(n => ({ expr: n, label: n, detail: `item of ${b.iter || '…'}`, group: 'Current item' }))
+          const before = new Set(seen.map(v => v.expr))
           walk(b.body, [...items, ...loops])
+          if (b.parallel) {
+            // after a parallel loop, each name set inside it is a list with one value per item
+            const added = seen.filter(v => !before.has(v.expr))
+            const names = [...new Set(added.map(v => v.expr.split('[')[0]!).filter(n => PY_NAME.test(n)))]
+            for (const v of added) seen.splice(seen.indexOf(v), 1)
+            add(names.map(n => ({ expr: n, label: n, detail: 'list · one per item', group: 'Collected from parallel loop' })))
+          }
           break
         }
       }

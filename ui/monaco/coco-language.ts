@@ -24,6 +24,7 @@ const GLOBALS: { label: string; insert: string; doc: string }[] = [
   { label: 'debug', insert: 'debug(${1:values})', doc: 'Log at debug level (dimmed; can be filtered out).' },
   { label: 'log_table', insert: 'log_table(${1:rows})', doc: 'Log rows as a table, like console.table: a list of objects, lists or values, or a dict of rows. Optional `columns=["a", "b"]`. The viewer can sort and filter it.' },
   { label: 'env', insert: 'env', doc: 'The run environment (read-only): `env.api_url`, `env["api_url"]`, `env.get("k", default)`.' },
+  { label: 'parallel', insert: 'parallel(${1:items}, workers=${2:4})', doc: 'Run a loop\'s items at the same time, in flows: `for f in parallel(files, workers=4):`. Each item gets its own copy of the variables; a name set inside the loop is a list after it (one value per item, in order). `break` and `return` are not allowed inside; `continue` skips the rest of one item.' },
   { label: 'context', insert: 'context', doc: 'Where the code runs: `context.run_id`, `context.flow`, `context.step`, `context.path`.' },
 ]
 const CONTEXT_MEMBERS: { label: string; doc: string }[] = [

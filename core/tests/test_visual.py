@@ -167,3 +167,18 @@ def test_empty_bodies_get_pass_and_syntax_errors_are_reported():
     assert t["flow"] is None and t["error"] == "syntax"
     with pytest.raises(VisualError):
         tree_to_code("def (:\n", {"name": "x", "body": []})
+
+
+def test_parallel_loops_round_trip():
+    src = ("from coco import step, flow\n\n\n@step\ndef work(n: int) -> int:\n    return n\n\n\n@flow\n"
+           "def main(items: list) -> dict:\n    for x in parallel(items, workers=3):\n        r = work(x)\n"
+           "    for y in parallel(items):\n        s = work(y)\n    return {\"r\": r, \"s\": s}\n")
+    f = flow_to_tree(src)["flow"]
+    a, b = f["body"][0], f["body"][1]
+    assert (a["parallel"], a["iter"], a["workers"]) == (True, "items", "3")
+    assert b["parallel"] is True and "workers" not in b
+    assert tree_to_code(src, f) == src
+    a["workers"] = ""
+    b["parallel"] = False
+    out = tree_to_code(src, f)
+    assert "for x in parallel(items):" in out and "for y in items:" in out

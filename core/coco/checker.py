@@ -120,6 +120,9 @@ class ForIR:
     iterable: CodeType | None
     body: list
     line: int
+    parallel: bool = False        # `for x in parallel(items, workers=4):` runs items on threads
+    workers: CodeType | None = None
+    collect: list[str] = field(default_factory=list)  # names set in a parallel body: lists after the loop
 
 
 @dataclass
@@ -353,6 +356,7 @@ class Checker:
         self.decls: dict[str, TypeRef] = {}
         self.counters = {"if": 0, "for": 0}
         self.loop_depth = 0
+        self.parallel: list[dict] = []  # open parallel loops: {"outer": names before it, "inner": names set in it}
         self.calls.setdefault(f.name, set())
         body = self.block(f.node.body, top=True)
         if f.outputs and not self.terminates(f.node.body):
@@ -430,9 +434,25 @@ class Checker:
             return f"class `{name}` can only be created inside a step"
         return f"`{name}` is not a step or flow; flows can only call steps, flows and logging functions"
 
+    def _parallel_guard(self, name: str, line: int, col: int) -> bool:
+        """Inside a parallel loop, only new names may be assigned (each item runs on its own)."""
+        if not self.parallel:
+            return True
+        top = self.parallel[-1]
+        if name in top["outer"]:
+            self.err(line, col, f"cannot change `{name}` inside a parallel loop: items run at the same time, each "
+                                f"with its own copy. Assign a new name instead; after the loop it holds a list with "
+                                f"one value per item", "E240")
+            return False
+        if name not in top["inner"]:
+            top["inner"].append(name)
+        return True
+
     def declare(self, name: str, t: TypeRef, line: int, col: int) -> None:
         if name in RESERVED:
             self.err(line, col, f"`{name}` is reserved and cannot be assigned in a flow", "E201")
+            return
+        if not self._parallel_guard(name, line, col):
             return
         if name in self.scope:
             if not self.compatible(self.scope[name], t):
@@ -451,6 +471,10 @@ class Checker:
                 self.err(line, self.col(st), f"`{'break' if isinstance(st, ast.Break) else 'continue'}` "
                                              f"outside a loop", "E215")
                 return None
+            if isinstance(st, ast.Break) and self.parallel and self.parallel[-1]["depth"] == self.loop_depth:
+                self.err(line, self.col(st), "`break` cannot stop a parallel loop (its items run at the same "
+                                             "time); use `continue` to skip the rest of one item", "E241")
+                return None
             return BreakIR(line) if isinstance(st, ast.Break) else ContinueIR(line)
 
         if isinstance(st, ast.AnnAssign):
@@ -465,6 +489,8 @@ class Checker:
                 return None
             if name in self.scope:
                 self.err(line, self.col(st), f"`{name}` is already declared", "E202")
+            if not self._parallel_guard(name, line, self.col(st)):
+                return None
             self.scope[name] = t
             self.decls[name] = t
             if st.value is None:
@@ -570,7 +596,26 @@ class Checker:
                 self.err(line, self.col(st), "loop variable must be a name or a tuple of names", "E215")
                 return None
             it = st.iter
-            range_args = iterable = None
+            range_args = iterable = workers = None
+            is_parallel = False
+            if isinstance(it, ast.Call) and isinstance(it.func, ast.Name) and it.func.id == "parallel" \
+                    and "parallel" not in self.scope:
+                is_parallel = True
+                kw = {k.arg: k.value for k in it.keywords}
+                if len(it.args) not in (1, 2) or set(kw) - {"workers"} or (len(it.args) == 2 and "workers" in kw):
+                    self.err(line, self.col(it), "use parallel(items) or parallel(items, workers=4)", "E216")
+                if it.args:
+                    w = it.args[1] if len(it.args) == 2 else kw.get("workers")
+                    if w is not None:
+                        wt = self.expr(w)
+                        if not self.compatible(T_INT, wt):
+                            self.warn(line, self.col(w), f"workers should be an int, got {wt}")
+                        if isinstance(w, ast.Constant) and (not isinstance(w.value, int) or not 1 <= w.value <= 64):
+                            self.err(line, self.col(w), "workers must be between 1 and 64", "E216")
+                        workers = self.compile_expr(w)
+                    it = it.args[0]
+                else:
+                    it = ast.copy_location(ast.List(elts=[], ctx=ast.Load()), it)
             if isinstance(it, ast.Call) and isinstance(it.func, ast.Name) and it.func.id == "range" \
                     and "range" not in self.scope:
                 if not 1 <= len(it.args) <= 3 or it.keywords:
@@ -587,14 +632,33 @@ class Checker:
                     self.warn(line, self.col(it), f"cannot loop over a value of type {itt}", "E216")
                 var_t = itt.element() if itt.array else (T_STR if itt == T_STR else ANY)
                 iterable = self.compile_expr(it)
+            if range_args is not None and is_parallel:  # parallel(range(n)): evaluate range as an expression
+                iterable = self.compile_expr(it)
+                range_args = None
             for n in names:
                 self.declare(n, var_t if len(names) == 1 else ANY, line, self.col(st))
             self.loop_depth += 1
+            if is_parallel:
+                self.parallel.append({"outer": set(self.scope) - set(names), "inner": [], "depth": self.loop_depth})
             body = self.block(st.body)
+            collect: list[str] = []
+            if is_parallel:
+                top = self.parallel.pop()
+                collect = [n for n in top["inner"] if n not in names]
+                for n in collect:  # after the loop: one value per item
+                    t = self.scope.get(n, ANY)
+                    self.scope[n] = TypeRef(t.name, True) if not t.array else T_LIST
+                    self.decls[n] = self.scope[n]
+                    if self.parallel:  # nested: the outer loop collects it too
+                        if n not in self.parallel[-1]["inner"]:
+                            self.parallel[-1]["inner"].append(n)
             self.loop_depth -= 1
-            return ForIR(ident, var, range_args, iterable, body, line)
+            return ForIR(ident, var, range_args, iterable, body, line, is_parallel, workers, collect)
 
         if isinstance(st, ast.Return):
+            if self.parallel:
+                self.err(line, self.col(st), "`return` is not allowed inside a parallel loop; return after it", "E241")
+                return None
             return self.ret(st)
 
         kind = STATEMENT_NAMES.get(type(st).__name__, type(st).__name__)
@@ -818,6 +882,10 @@ class Checker:
                 for a in node.args:
                     self.expr(a)
                 return ANY  # env.get("key", default)
+            if isinstance(f, ast.Name) and f.id == "parallel" and f.id not in self.scope:
+                self.err(node.lineno, self.col(node), "parallel() can only be used in a loop: "
+                                                      "`for item in parallel(items, workers=4):`", "E240")
+                return T_LIST
             if isinstance(f, ast.Name) and f.id in BUILTINS and f.id not in self.scope:
                 for a in node.args:
                     self.expr(a)

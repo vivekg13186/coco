@@ -63,7 +63,7 @@ const title = computed(() => {
   switch (x.kind) {
     case 'call': return calleeLabel(x.callee)
     case 'if': return 'Condition'
-    case 'for': return 'Apply to each'
+    case 'for': return x.parallel ? `Apply to each · parallel ×${x.workers || 4}` : 'Apply to each'
     case 'set': return 'Set variable'
     case 'log': return `Log · ${x.func}`
     case 'return': return 'Return'
@@ -320,6 +320,21 @@ const setOps = [{ label: '=', value: '=' }, { label: '+=', value: '+=' }, { labe
         <div class="field">
           <label class="lbl">Name each item</label>
           <InputText v-model="block.target" size="small" class="mono" placeholder="item" />
+        </div>
+        <div class="row par-row">
+          <ToggleSwitch :model-value="!!block.parallel" input-id="par-toggle" :aria-label="'Run items in parallel'"
+                        @update:model-value="(v: boolean) => (block as any).parallel = v" />
+          <label class="small">Run items in parallel</label>
+          <template v-if="block.parallel">
+            <span class="small muted">workers</span>
+            <InputNumber :model-value="block.workers && /^\d+$/.test(block.workers) ? Number(block.workers) : 4"
+                         :min="1" :max="64" show-buttons size="small" class="workers" input-class="mono"
+                         @update:model-value="(v: number | null) => (block as any).workers = v && v !== 4 ? String(v) : ''" />
+          </template>
+        </div>
+        <div v-if="block.parallel" class="hint muted">
+          Items run at the same time, each with its own copy of the variables. Values set inside become lists
+          (one per item) after the loop; it cannot change variables from before it, and cannot `break`.
         </div>
         <div class="lane loop">
           <FlowBlockList :blocks="block.body" in-loop />
@@ -600,6 +615,15 @@ const setOps = [{ label: '=', value: '=' }, { label: '+=', value: '+=' }, { labe
 }
 .gap-s {
   gap: 0.35rem;
+}
+.par-row {
+  gap: 0.5rem;
+}
+.workers {
+  width: 6.5rem;
+}
+:deep(.workers input) {
+  width: 3rem;
 }
 .set-target {
   width: 9rem;

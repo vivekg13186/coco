@@ -397,6 +397,25 @@ coco run examples/env_demo.coco main -s path=/users --env examples/dev.env.json
 coco run examples/hello.coco main -s name=Vivek -e json          # events as JSON lines
 ```
 
+## Writing workflows with AI (Claude, Copilot)
+
+`coco guide` prints a guide for AI coding assistants: the flow rules, examples, and the exact signature of every
+recipe step, read from the recipes you have installed. Write it into the repo so assistants pick it up:
+
+```bash
+coco guide --write .      # AGENTS.md, .github/copilot-instructions.md, .claude/skills/coco-workflows/SKILL.md, CLAUDE.md
+coco guide --skill -o coco-workflows.md   # the same as one Claude skill file
+```
+
+- **GitHub Copilot** (VS Code chat and agent mode) reads `.github/copilot-instructions.md` and `AGENTS.md`.
+- **Claude Code** reads `CLAUDE.md` (which points at `AGENTS.md`) and the `coco-workflows` skill.
+- **Claude.ai / Claude Desktop**: add `.claude/skills/coco-workflows/SKILL.md` as a skill, or paste the guide
+  into a project's instructions.
+
+Ask for a workflow ("scrape these pages and save a CSV", "start a BAW service for each row"), then run
+`coco check` on the result and import it in the UI. Run `coco guide --write .` again after adding or changing
+recipes so the catalog stays current. The rules themselves live in `core/coco/guide.md`.
+
 ## REST API
 
 Everything in the UI is also available over HTTP under `/api/v1`: workflows and versions, validation,

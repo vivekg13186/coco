@@ -203,7 +203,8 @@ export function buildOverlay(tree: FlowTree, events: CocoEvent[], terminal: bool
         const key = `${path}|${JSON.stringify(r.iters)}`
         let ex = c.execs.find(e => e.key === key)
         if (!ex) c.execs.push(ex = { key, path, iters: r.iters, status: 'succeeded', items: [], logs: [], http: [] })
-        ex.items!.push(p.value)
+        const idx = typeof p.index === 'number' ? p.index : ex.items!.length
+        ex.items![idx] = p.value  // parallel loops report items out of order
         break
       }
       case 'flow.failed': {

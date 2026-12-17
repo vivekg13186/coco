@@ -44,6 +44,31 @@ Outputs come from `->`: `-> T` is one output `result`, `-> {"a": T, "b": U}` nam
 outputs `result1`, `result2`, `-> None` none, and no hint means "whatever the step returns". Types are
 lenient like Python hints: unknown types are `Any`, and type mismatches in flows are warnings.
 
+## Parallel loops
+
+Wrap the list in `parallel()` to run a loop's items at the same time, each on a worker thread:
+
+```python
+@flow
+def pages(urls: list) -> dict:
+    for url in parallel(urls, workers=4):     # workers: 1 to 64, default 4
+        p = scrape.scrape_page(url, "", {"title": "h1"})
+        if not p["data"]["title"]:
+            continue                          # ends this item only
+        log("got", p["data"]["title"])
+    return {"pages": p}                       # p is a list: one value per url, in order
+```
+
+- Each item gets its own copy of the variables. A name set inside the loop holds that item's value inside it; after
+  the loop it is a list with one value per item, in the order of the input (None for an item that never set it).
+- Variables from before the loop can be read but not changed inside it (E240), and `break` and `return` are not
+  allowed in it (E241); a sequential `for` inside it may still `break`.
+- The first failing item stops the items that have not started; the loop fails with that error once the running
+  ones finish. Cancelling the run stops it too.
+- Events keep the usual paths (`main/for#0[3]/pdf.compress`); `loop.iteration` events carry `parallel` and
+  `workers` and may arrive in any order. Logs and HTTP calls land under each item.
+- Use it for work that waits (HTTP calls, APIs, files, sub-flows); CPU-heavy Python gains little from threads.
+
 ## Recipes
 
 `from recipes import confluence` imports a recipe: a workflow file from a recipe folder (`COCO_RECIPES`,
@@ -130,6 +155,8 @@ and `result.error`. Pass `cancel=threading.Event()` and set it to stop at the ne
 | E209–E228 | Flow rules: calls that aren't steps or flows, undefined names, arity (E220), unpacking (E221), disallowed statements and expressions; E214 / E225 are type warnings |
 | E230–E236 | Imports: module not found, import cycles, errors in an imported workflow, failing load, `from workflow import ...` |
 | E235 | JSON `true` / `false` / `null` instead of Python `True` / `False` / `None` |
+| E237–E238 | Unknown recipe or bad recipe import; calls on a recipe or workflow that did not load |
+| E240–E241 | Parallel loops: `parallel()` outside a `for`, changing a variable from before the loop, `break` or `return` inside one |
 
 ## HTTP inspector
 

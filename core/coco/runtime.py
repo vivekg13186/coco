@@ -6,6 +6,7 @@ import copy
 import io
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
 import time
 import traceback
 import uuid
@@ -341,6 +342,8 @@ class Execution:
                 raise _Return({name: self._eval(prog, v, frame, path, st.line) for name, v in st.values})
 
     def _for(self, prog: "Program", st: ForIR, frame: dict[str, Any], path: str) -> None:
+        if st.parallel:
+            return self._parallel_for(prog, st, frame, path)
         if st.range_args is not None:
             rargs = [self._eval(prog, a, frame, path, st.line) for a in st.range_args]
             try:
@@ -374,6 +377,74 @@ class Execution:
                 continue
             except _Break:
                 break
+
+    def _bind_loop_var(self, st: ForIR, item: Any, frame: dict[str, Any], path: str) -> None:
+        if isinstance(st.var, list):
+            try:
+                parts = list(item)
+            except TypeError:
+                parts = [item]
+            if len(parts) != len(st.var):
+                raise _Failure(_err("expression_error", f"line {st.line}: cannot unpack {len(parts)} "
+                                                        f"value(s) into {', '.join(st.var)}", line=st.line), path)
+            frame.update(zip(st.var, parts))
+        else:
+            frame[st.var] = item
+
+    def _parallel_for(self, prog: "Program", st: ForIR, frame: dict[str, Any], path: str) -> None:
+        """`for x in parallel(items, workers=n)`: each item runs on a worker thread with its own copy of the
+        variables. Names set in the body become lists (one value per item, in item order). The first failure
+        stops items that have not started yet; it is raised once the running ones finish."""
+        items_v = self._eval(prog, st.iterable, frame, path, st.line)
+        try:
+            items = list(items_v)
+        except TypeError as e:
+            raise _Failure(_err("expression_error", f"line {st.line}: {e}", line=st.line), path)
+        workers = 4 if st.workers is None else self._eval(prog, st.workers, frame, path, st.line)
+        if isinstance(workers, bool) or not isinstance(workers, int) or not 1 <= workers <= 64:
+            raise _Failure(_err("expression_error", f"line {st.line}: workers must be a whole number from 1 to 64, "
+                                                    f"got {workers!r}", line=st.line), path)
+        loop_path = f"{path}/{st.id}"
+        parent_ctx = getattr(_local, "ctx", None)
+        stop = threading.Event()
+        results: list[dict[str, Any] | None] = [None] * len(items)
+        errors: list[BaseException | None] = [None] * len(items)
+
+        def run_one(i: int, item: Any) -> None:
+            if stop.is_set() or self.cancel.is_set():
+                return
+            prev = getattr(_local, "ctx", None)
+            ipath = f"{loop_path}[{i}]"
+            _local.ctx = StepContext(self, parent_ctx._flow if parent_ctx else path.split("/")[0], None, ipath)
+            local = dict(frame)
+            try:
+                self._bind_loop_var(st, item, local, path)
+                self.emit("loop.iteration", loop_path, None, index=i, value=to_jsonable(item), parallel=True,
+                          workers=workers)
+                try:
+                    self._block(prog, st.body, local, ipath)
+                except _Continue:
+                    pass
+                results[i] = {n: local.get(n) for n in st.collect}
+            except BaseException as e:  # noqa: BLE001 - re-raised in the flow's thread
+                errors[i] = e
+                stop.set()
+            finally:
+                _local.ctx = prev
+
+        with ThreadPoolExecutor(max_workers=min(workers, max(1, len(items))),
+                                thread_name_prefix=f"coco-{self.run_id}-{st.id}") as pool:
+            for f in [pool.submit(run_one, i, item) for i, item in enumerate(items)]:
+                f.result()
+        if self.cancel.is_set():
+            raise _Cancelled(loop_path)
+        first = next((e for e in errors if e is not None), None)
+        if first is not None:
+            raise first
+        for n in st.collect:
+            frame[n] = [r.get(n) if r is not None else None for r in results]
+        if items:
+            self._bind_loop_var(st, items[-1], frame, path)
 
     def _log(self, prog: "Program", st: LogIR, frame: dict[str, Any], path: str) -> None:
         args = [self._eval(prog, a, frame, path, st.line) for a in st.args]

@@ -9,7 +9,7 @@ Block kinds (every block has an `id`, and may have `note`, an end-of-line commen
 
     call      {target: [names], type?, callee: "step" | "alias.member", args: {param: Arg}, extra_pos: [Arg]}
     if        {branches: [{test: Test, body: [...]}], else: [...] | None}
-    for       {target: "item" | "i, item", iter: "<expr>", body: [...]}
+    for       {target: "item" | "i, item", iter: "<expr>", body: [...], parallel?: true, workers?: "<expr>"}
     set       {target: "<target>", type?, op?: "+=", value: Arg}
     log       {func: "log" | "info" | ..., args: [Arg]}
     return    {mode: "dict" | "value" | "none", items?: [{key, value: Arg}], value?: Arg}
@@ -235,8 +235,20 @@ class _Reader:
         if isinstance(s, ast.If):
             return self._if(s)
         if isinstance(s, ast.For) and not s.orelse:
-            return {"id": self._id(), "kind": "for", "target": self.seg(s.target), "iter": self.seg(s.iter),
-                    "body": self.body(s.body, s.lineno + 1, s.end_lineno)}
+            it = s.iter
+            block: dict[str, Any] = {"id": self._id(), "kind": "for", "target": self.seg(s.target)}
+            if isinstance(it, ast.Call) and isinstance(it.func, ast.Name) and it.func.id == "parallel" \
+                    and 1 <= len(it.args) <= 2 and all(k.arg == "workers" for k in it.keywords) \
+                    and len(it.args) + len(it.keywords) <= 2:
+                block["iter"] = self.seg(it.args[0])
+                block["parallel"] = True
+                w = it.args[1] if len(it.args) == 2 else (it.keywords[0].value if it.keywords else None)
+                if w is not None:
+                    block["workers"] = self.seg(w)
+            else:
+                block["iter"] = self.seg(it)
+            block["body"] = self.body(s.body, s.lineno + 1, s.end_lineno)
+            return block
         if isinstance(s, ast.Return):
             if s.value is None:
                 return {"id": self._id(), "kind": "return", "mode": "none"}
@@ -521,6 +533,9 @@ class _Writer:
         if kind == "for":
             target = _check_target(str(b.get("target", "")), bid)
             it = _check_expr(str(b.get("iter", "")), bid, "the list to loop over")
+            if b.get("parallel"):
+                w = str(b.get("workers") or "").strip()
+                it = f"parallel({it}, workers={_check_expr(w, bid, 'workers')})" if w else f"parallel({it})"
             return [self._with_note(f"{pad}for {target} in {it}:", b), *self.body(b.get("body"), depth + 1)]
         raise VisualError("invalid_block", f"unknown card kind {kind!r}", bid)
 

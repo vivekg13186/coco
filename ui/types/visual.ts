@@ -27,7 +27,14 @@ export interface IfBlock extends Base {
   branches: { test: Test; body: Block[] }[]
   else: Block[] | null
 }
-export interface ForBlock extends Base { kind: 'for'; target: string; iter: string; body: Block[] }
+export interface ForBlock extends Base {
+  kind: 'for'
+  target: string
+  iter: string
+  body: Block[]
+  parallel?: boolean      // for x in parallel(iter, workers=...)
+  workers?: string        // an expression; empty: the default (4)
+}
 export interface SetBlock extends Base { kind: 'set'; target: string; type?: string; op?: string; value: Arg }
 export interface LogBlock extends Base { kind: 'log'; func: string; args: Arg[] }
 export interface ReturnBlock extends Base {
